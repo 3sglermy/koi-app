@@ -371,7 +371,7 @@
       });
       hint.appendChild(clear);
     }
-    art.appendChild(hint);
+    art.insertBefore(hint, q);   /* above the question: a long stem would push it off screen */
 
     if (card.i && IMAGES[(card.i || "").split("/").pop()]) {
       var img = el("img", "koi-img"); img.src = IMAGES[card.i.split("/").pop()]; img.alt = "Image for the question"; art.appendChild(img);
