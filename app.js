@@ -119,7 +119,7 @@
     return out;
   }
 
-  var state = { cards: [], at: 0, day: store("koi.off.day.v1", null), picked: store("koi.off.picked.v1", {}) };
+  var state = { cards: [], at: 0, day: store("koi.off.day.v1", null), picked: store("koi.off.picked.v1", {}), note: null, notesList: false };
   var resetStep = 0;
 
   function topicList(sec) {
@@ -345,6 +345,161 @@
     return box;
   }
 
+  /* ── condition notes ──────────────────────────────────────────────────────
+     Our own notes on the conditions the bank asks about, kept in a separate
+     private file the reader imports. Nothing here comes from the bank. */
+  var NOTES = (window.__KOI_NOTES || []).slice();
+  var noteIdx = null;
+  function normText(s) {
+    return String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/^\s+|\s+$/g, "");
+  }
+  function buildNoteIndex() {
+    noteIdx = [];
+    NOTES.forEach(function (n) {
+      [n.condition].concat(n.aliases || []).forEach(function (k) {
+        var key = normText(k);
+        if (!key) return;
+        /* conservative: a phrase of four letters or more, or a written acronym like TIA */
+        var acronym = /^[A-Z]{3,}$/.test(String(k).replace(/[^A-Za-z]/g, ""));
+        if (key.length < 4 && !(acronym && key.length >= 3)) return;
+        if (/^(pain|disease|failure|attack|disorder|syndrome|patients)$/.test(key)) return;
+        noteIdx.push({ key: " " + key + " ", slug: n.slug, len: key.length });
+      });
+    });
+    noteIdx.sort(function (a, b) { return b.len - a.len; });
+  }
+  function noteBySlug(slug) {
+    for (var i = 0; i < NOTES.length; i++) if (NOTES[i].slug === slug) return NOTES[i];
+    return null;
+  }
+  /* one note per card, matched on the stem only, longest phrase wins */
+  function noteFor(card) {
+    if (!NOTES.length || !card || !card.q) return null;
+    if (!noteIdx) buildNoteIndex();
+    var hay = " " + normText(card.q) + " ";
+    for (var i = 0; i < noteIdx.length; i++) if (hay.indexOf(noteIdx[i].key) >= 0) return noteBySlug(noteIdx[i].slug);
+    return null;
+  }
+  function noteCount() { return NOTES.length; }
+  function importNotes() {
+    var inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = ".txt,.zip,.json,text/plain,application/zip,application/json";
+    inp.addEventListener("change", function () {
+      var f = inp.files && inp.files[0];
+      if (!f) return;
+      var fr = new FileReader();
+      fr.onload = function () {
+        var ready = window.KoiStore && window.KoiStore.readBankFile
+          ? window.KoiStore.readBankFile(fr.result, { name: f.name, size: f.size })
+          : Promise.resolve(new TextDecoder().decode(fr.result));
+        Promise.resolve(ready).then(function (text) {
+          var d = null;
+          try { d = JSON.parse(text); } catch (e) { d = null; }
+          var list = d && Array.isArray(d.notes) ? d.notes : Array.isArray(d) ? d : null;
+          if (!list || !list.length) { alert("That file has no notes in it. Pick koi-notes.txt."); return; }
+          var save = window.KoiStore && window.KoiStore.put
+            ? window.KoiStore.put("notes", { notes: list, version: (d && d.version) || "" })
+            : Promise.resolve(localStorage.setItem("koi.off.notes.v1", JSON.stringify({ notes: list })));
+          Promise.resolve(save).then(function () { location.reload(); }).catch(function () { alert("Could not save the notes on this device."); });
+        }).catch(function (e) { alert("Could not read it: " + (e && e.message ? e.message : e)); });
+      };
+      fr.onerror = function () { alert("Could not open that file."); };
+      fr.readAsArrayBuffer(f);
+    });
+    inp.click();
+  }
+  function renderNote(root, slug) {
+    var n = noteBySlug(slug);
+    if (!n) return;
+    var ov = el("div", "koi-note-ov"), panel = el("section", "koi-note-panel");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", n.condition);
+    var head = el("div", "koi-note-head");
+    head.appendChild(el("h2", "koi-note-title", n.condition));
+    var x = el("button", "koi-note-x", "Close");
+    x.type = "button";
+    x.addEventListener("click", function () { state.note = null; render(); });
+    head.appendChild(x);
+    panel.appendChild(head);
+    panel.appendChild(el("p", "koi-note-meta", (n.specialty ? n.specialty + " · " : "") + "Not clinician-reviewed · sources checked " + (n.checked_date || "")));
+    var body = el("div", "koi-note-scroll");
+    if (n.summary) body.appendChild(el("p", "koi-note-sum", n.summary));
+    (n.sections || []).forEach(function (sec) {
+      body.appendChild(el("h3", "koi-note-h", sec.heading));
+      var md = el("div", "koi-note-md");
+      renderMarkdown(md, sec.body_markdown || "", null, true);
+      body.appendChild(md);
+      if (sec.sources && sec.sources.length) {
+        var src = el("p", "koi-note-src");
+        src.appendChild(document.createTextNode("Source: "));
+        sec.sources.forEach(function (s, i) {
+          if (i) src.appendChild(document.createTextNode(" · "));
+          var a = el("a", null, s.title);
+          a.href = s.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+          src.appendChild(a);
+        });
+        body.appendChild(src);
+      }
+    });
+    panel.appendChild(body);
+    ov.appendChild(panel);
+    ov.addEventListener("click", function (e) { if (e.target === ov) { state.note = null; render(); } });
+    root.appendChild(ov);
+  }
+  function renderNotesList(root) {
+    var ov = el("div", "koi-note-ov"), panel = el("section", "koi-note-panel");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Condition notes");
+    var head = el("div", "koi-note-head");
+    head.appendChild(el("h2", "koi-note-title", "Condition notes"));
+    var x = el("button", "koi-note-x", "Close");
+    x.type = "button";
+    x.addEventListener("click", function () { state.notesList = false; render(); });
+    head.appendChild(x);
+    panel.appendChild(head);
+    panel.appendChild(el("p", "koi-note-meta", noteCount() + " conditions · our own writing · not clinician-reviewed"));
+    var body = el("div", "koi-note-scroll");
+    var groups = {};
+    NOTES.forEach(function (n) { (groups[n.specialty || "Other"] = groups[n.specialty || "Other"] || []).push(n); });
+    Object.keys(groups).sort().forEach(function (g) {
+      body.appendChild(el("h3", "koi-note-h", g));
+      var list = el("div", "koi-notes-list");
+      groups[g].sort(function (a, b) { return a.condition.localeCompare(b.condition); }).forEach(function (n) {
+        var row = el("button", "koi-notes-row");
+        row.type = "button";
+        row.appendChild(el("span", null, n.condition));
+        row.appendChild(el("small", null, (n.sections || []).length + " sections · checked " + (n.checked_date || "")));
+        row.addEventListener("click", function () { state.notesList = false; state.note = n.slug; render(); });
+        list.appendChild(row);
+      });
+      body.appendChild(list);
+    });
+    panel.appendChild(body);
+    ov.appendChild(panel);
+    ov.addEventListener("click", function (e) { if (e.target === ov) { state.notesList = false; render(); } });
+    root.appendChild(ov);
+  }
+  function notesPanel() {
+    var wrap = el("section", "koi-panel");
+    wrap.appendChild(el("h2", "koi-h", "Condition notes"));
+    if (noteCount()) {
+      wrap.appendChild(el("p", "koi-pool", noteCount() + " conditions loaded · not clinician-reviewed"));
+      var browse = el("button", "koi-primary", "Browse the notes");
+      browse.type = "button";
+      browse.addEventListener("click", function () { state.notesList = true; render(); });
+      wrap.appendChild(browse);
+    } else {
+      wrap.appendChild(el("p", "koi-pool", "No notes loaded yet. Import koi-notes.txt to read a note after a question."));
+    }
+    var imp = el("button", "koi-step", noteCount() ? "Replace the notes file" : "Import notes file");
+    imp.type = "button";
+    imp.addEventListener("click", importNotes);
+    wrap.appendChild(imp);
+    wrap.appendChild(el("p", "koi-hint", "A separate private file of our own writing. It stays on this device and never goes into the public app."));
+    return wrap;
+  }
+
   function renderSettings(root) {
     var wrap = el("section", "koi-panel");
     wrap.appendChild(el("h2", "koi-h", "Study settings"));
@@ -417,6 +572,7 @@
     start.addEventListener("click", startSession);
     wrap.appendChild(start);
     root.appendChild(wrap);
+    root.appendChild(notesPanel());
   }
 
   function renderStudy(root) {
@@ -430,10 +586,18 @@
     line.appendChild(el("strong", null, "Question " + (state.at + 1) + " of " + state.cards.length));
     line.appendChild(el("span", "koi-progress-sub", " · " + doneCount + " of " + state.cards.length + " done"));
     top.appendChild(line);
+    var headBtns = el("div", "koi-head-btns");
+    if (noteCount()) {
+      var notesBtn = el("button", "koi-sheet-open", "Notes");
+      notesBtn.type = "button";
+      notesBtn.addEventListener("click", function () { state.notesList = true; render(); });
+      headBtns.appendChild(notesBtn);
+    }
     var sheetBtn = el("button", "koi-sheet-open", state.sheet ? "Hide sheet" : "Sheet");
     sheetBtn.type = "button";
     sheetBtn.addEventListener("click", function () { state.sheet = !state.sheet; render(); });
-    top.appendChild(sheetBtn);
+    headBtns.appendChild(sheetBtn);
+    top.appendChild(headBtns);
     root.appendChild(top);
 
     if (state.sheet) root.appendChild(renderSheet());
@@ -534,6 +698,15 @@
         notes.appendChild(d);
       });
       ans.appendChild(notes);
+      var rel = noteFor(card);
+      if (rel) {
+        var more = el("button", "koi-readmore");
+        more.type = "button";
+        more.appendChild(el("span", "koi-readmore-k", "Read more"));
+        more.appendChild(el("span", "koi-readmore-t", rel.condition));
+        more.addEventListener("click", function () { state.note = rel.slug; render(); });
+        ans.appendChild(more);
+      }
       art.appendChild(ans);
     }
 
@@ -724,6 +897,8 @@
     bar.appendChild(gear);
     root.appendChild(bar);
     if (view === "settings") renderSettings(root); else { buildSession(); renderStudy(root); }
+    if (state.note) renderNote(root, state.note);
+    if (state.notesList) renderNotesList(root);
   }
 
   function start() {

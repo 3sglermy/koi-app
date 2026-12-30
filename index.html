@@ -8,7 +8,7 @@
 <title>Quesmed, offline</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=1552">
+<link rel="stylesheet" href="./style.css?v=1620">
 </head>
 <body>
 <div class="koi-wrap koi">
@@ -333,6 +333,7 @@ var KoiZip = (function () {
       });
     });
   }
+  window.KoiStore = { get: get, put: put, readBankFile: KoiZip.readBankFile };
   function boot(b) {
     window.__KOI_IMAGES = b.images;
     window.__KOI_REFERENCE = b.reference || [];
@@ -340,9 +341,14 @@ var KoiZip = (function () {
     holder.id = 'koi-bank'; holder.type = 'text/plain'; holder.textContent = b.bank;
     document.body.appendChild(holder);
     var s = document.createElement('script');
-    s.src = './app.js?v=1552';
+    s.src = './app.js?v=1620';
     s.onload = function () { document.dispatchEvent(new Event('DOMContentLoaded')); };
-    document.body.appendChild(s);
+    /* the notes are a separate private file: load them before the reader starts */
+    var go = function () { document.body.appendChild(s); };
+    get('notes').then(function (n) {
+      if (n && Array.isArray(n.notes)) { window.__KOI_NOTES = n.notes; return; }
+      try { var raw = localStorage.getItem('koi.off.notes.v1'); if (raw) window.__KOI_NOTES = (JSON.parse(raw) || {}).notes || []; } catch (e) {}
+    }).catch(function () {}).then(go, go);
   }
   function showImport(msg) {
     var box = document.getElementById('import');
@@ -379,7 +385,7 @@ var KoiZip = (function () {
     if (b && b.bank) { boot(b); } else { showImport(); }
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-30T1552';
+  var BUILD = '2026-12-30T1620';
   function checkBuild() {
     fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
       if (v && v.build && v.build !== BUILD) location.replace('./?v=' + encodeURIComponent(v.build));

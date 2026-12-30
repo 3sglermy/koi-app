@@ -784,3 +784,31 @@ body { background: #f6f1e7; }
 #import:not([hidden]) { display: block; }
 #import .koi-import-body { display: grid; place-items: center; min-height: calc(100dvh - 150px); padding: 8px 0 40px; }
 #import .koi-panel { box-sizing: border-box; width: 100%; max-width: 420px; }
+
+/* condition notes: a "Read more" block after the answer, and a reading panel */
+.koi-head-btns { display: flex; gap: 8px; align-items: center; }
+.koi-readmore { display: flex; flex-direction: column; gap: 2px; width: 100%; margin: 14px 0 0; padding: 12px 14px; text-align: left; font: inherit; background: #f2ece0; border: 1px solid var(--koi-line); border-left: 3px solid var(--koi-teal); border-radius: 12px; cursor: pointer; }
+.koi-readmore-k { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--koi-teal); }
+.koi-readmore-t { font-size: 15px; font-weight: 600; color: var(--koi-ink); }
+.koi-note-ov { position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-end; justify-content: center; background: rgba(24,18,12,.44); }
+.koi-note-panel { display: flex; flex-direction: column; width: 100%; max-width: 720px; max-height: 92dvh; background: var(--koi-panel, #fbf7ef); border-radius: 18px 18px 0 0; box-shadow: 0 -18px 60px rgba(0,0,0,.28); }
+.koi-note-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 18px 18px 0; }
+.koi-note-title { margin: 0; font-size: 20px; font-weight: 600; color: var(--koi-ink); }
+.koi-note-x { padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--koi-teal); text-decoration: underline; cursor: pointer; }
+.koi-note-meta { margin: 6px 18px 0; font-size: 12px; color: var(--koi-ink-2); }
+.koi-note-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 8px 18px 28px; }
+.koi-note-sum { margin: 10px 0 4px; font-size: 15px; line-height: 1.5; color: var(--koi-ink); }
+.koi-note-h { margin: 20px 0 6px; font-size: 15px; font-weight: 700; color: var(--koi-ink); }
+.koi-note-md p, .koi-note-md li { font-size: 14px; line-height: 1.55; color: var(--koi-ink); }
+.koi-note-md { color: var(--koi-ink); }
+.koi-note-src { margin: 6px 0 0; font-size: 12px; color: var(--koi-ink-2); }
+.koi-note-src a { color: var(--koi-teal); }
+.koi-notes-list { display: flex; flex-direction: column; gap: 6px; }
+.koi-notes-row { display: block; width: 100%; text-align: left; padding: 11px 14px; border: 1px solid var(--koi-line); border-radius: 12px; background: #fff; font: inherit; font-size: 15px; color: var(--koi-ink); cursor: pointer; }
+.koi-notes-row small { display: block; margin-top: 2px; font-size: 12px; color: var(--koi-ink-2); }
+.koi-note-md .koi-run { font-weight: 400; font-size: 14px; line-height: 1.6; color: var(--koi-ink); }
+.koi-note-md strong { font-weight: 700; }
+.koi-note-md .koi-md-h { font-size: 14px; font-weight: 700; }
+.koi-note-head { padding-bottom: 8px; }
+.koi-note-meta { margin: 4px 18px 10px; }
+.koi-note-scroll { border-top: 1px solid var(--koi-line); padding-top: 12px; }
