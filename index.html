@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f6f1e7">
+<title>Quesmed, offline</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon.png">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="koi-wrap koi">
+  <div id="import" hidden>
+    <section class="koi-panel">
+      <h2 class="koi-h">Import your bank</h2>
+      <p class="koi-pool">Pick the file <strong>koi-bank.json</strong> you saved to this device. It is read here and kept on this device; nothing is uploaded.</p>
+      <label class="koi-primary" for="file" style="display:block;text-align:center">Choose koi-bank.json</label>
+      <input id="file" type="file" accept="application/json,.json" style="position:absolute;left:-9999px">
+      <p class="koi-pool" id="status"></p>
+    </section>
+  </div>
+  <div id="loading" hidden>Unpacking the cards…</div>
+  <div id="root"></div>
+</div>
+<script>
+(function () {
+  var DB = 'koi', STORE = 'bundle';
+  function idb() {
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore(STORE); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+  }
+  function get(k) {
+    return idb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var t = db.transaction(STORE, 'readonly').objectStore(STORE).get(k);
+        t.onsuccess = function () { res(t.result); };
+        t.onerror = function () { rej(t.error); };
+      });
+    });
+  }
+  function put(k, v) {
+    return idb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).put(v, k);
+        tx.oncomplete = function () { res(true); };
+        tx.onerror = function () { rej(tx.error); };
+      });
+    });
+  }
+  function boot(b) {
+    window.__KOI_IMAGES = b.images;
+    window.__KOI_REFERENCE = b.reference || [];
+    var holder = document.createElement('script');
+    holder.id = 'koi-bank'; holder.type = 'text/plain'; holder.textContent = b.bank;
+    document.body.appendChild(holder);
+    var s = document.createElement('script');
+    s.src = './app.js';
+    s.onload = function () { document.dispatchEvent(new Event('DOMContentLoaded')); };
+    document.body.appendChild(s);
+  }
+  function showImport(msg) {
+    var box = document.getElementById('import');
+    box.hidden = false;
+    if (msg) document.getElementById('status').textContent = msg;
+    document.getElementById('file').addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (!f) return;
+      document.getElementById('status').textContent = 'Reading ' + f.name + '…';
+      var fr = new FileReader();
+      fr.onload = function () {
+        try {
+          var b = JSON.parse(fr.result);
+          if (!b || !b.bank || !b.images) throw new Error('That file is not a Koi bank bundle.');
+          document.getElementById('status').textContent = 'Saving on this device…';
+          put('bank', b).then(function () { location.reload(); });
+        } catch (err) {
+          document.getElementById('status').textContent = 'Could not read it: ' + err.message;
+        }
+      };
+      fr.readAsText(f);
+    });
+  }
+  get('bank').then(function (b) {
+    if (b && b.bank) { boot(b); } else { showImport(); }
+  }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js'); });
+  }
+})();
+</script>
+</body>
+</html>

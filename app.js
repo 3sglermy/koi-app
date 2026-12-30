@@ -1,0 +1,444 @@
+(function () {
+  "use strict";
+  var BANK = null, IMAGES = window.__KOI_IMAGES || {};
+  var HIST_CAP = 4000, CHUNK = 500, MARK_CARDS = 200, DAY = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
+  var LETTERS = "ABCDE";
+  var REFERENCE = window.__KOI_REFERENCE || [];
+
+  function store(key, fallback) {
+    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
+  }
+  function save(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; }
+  }
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+
+  var filters = store("koi.off.filters.v1", { sec: "any", status: "any", diff: "any", size: 10, topics: [] });
+  var view = store("koi.off.view.v1", "settings");
+  var marks = store("koi.off.marks.v1", {});
+  var hist = [];
+  for (var i = 0; i < 8; i++) hist = hist.concat(store("koi.off.h.v1.c" + i, []));
+
+  function histSets() {
+    var w = {}, r = {};
+    hist.forEach(function (rec) { var id = rec.slice(1); if (rec[0] === "r") { r[id] = 1; delete w[id]; } else { w[id] = 1; delete r[id]; } });
+    return { w: w, r: r };
+  }
+  function pushHist(id, ok) {
+    hist.push((ok ? "r" : "w") + id);
+    if (hist.length > HIST_CAP) hist = hist.slice(hist.length - HIST_CAP);
+    for (var c = 0; c < 8; c++) save("koi.off.h.v1.c" + c, hist.slice(c * CHUNK, (c + 1) * CHUNK));
+  }
+  function parseMarks(raw) { return raw ? raw.split(",").map(function (m) { return m.split("-").map(Number); }).filter(function (m) { return m.length === 2 && m[1] > m[0]; }) : []; }
+  function shortId(id) { return id.slice(3); }
+  function hash(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function pick(pool, n, seed) {
+    var s = seed >>> 0 || 1, out = [], taken = {}, want = Math.min(n, pool.length);
+    function rnd() { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }
+    while (out.length < want && Object.keys(taken).length < pool.length) {
+      var i = Math.floor(rnd() * pool.length);
+      if (taken[i]) continue;
+      taken[i] = 1; out.push(pool[i]);
+    }
+    return out;
+  }
+
+  var state = { cards: [], at: 0, day: store("koi.off.day.v1", null), picked: store("koi.off.picked.v1", {}) };
+  var resetStep = 0;
+
+  function topicList(sec) {
+    var counts = {};
+    BANK.forEach(function (c) { if (sec !== "any" && (c.sec || "clinical") !== sec) return; counts[c.sp] = (counts[c.sp] || 0) + 1; });
+    return Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b); }).map(function (t) { return [t, counts[t]]; });
+  }
+  function pool() {
+    var sets = histSets(), topics = {}; (filters.topics || []).forEach(function (t) { topics[t] = 1; });
+    return BANK.filter(function (c) {
+      if (filters.sec !== "any" && (c.sec || "clinical") !== filters.sec) return false;
+      if (Object.keys(topics).length && !topics[c.sp]) return false;
+      if (filters.diff !== "any" && String(c.d || "") !== filters.diff) return false;
+      var id = shortId(c.id);
+      if (filters.status === "wrong") return !!sets.w[id];
+      if (filters.status === "right") return !!sets.r[id];
+      if (filters.status === "new") return !sets.w[id] && !sets.r[id];
+      return true;
+    });
+  }
+  function sig() { return [filters.sec, filters.status, filters.diff, filters.size, (filters.topics || []).slice().sort().join("|")].join("~"); }
+  function byId(id) { for (var i = 0; i < BANK.length; i++) if (BANK[i].id === id) return BANK[i]; return null; }
+  function startSession() {
+    var p = pool();
+    var list = pick(p, filters.size, hash(sig()) ^ (DAY * 2654435761));
+    state.cards = list;
+    state.day = { sig: sig(), day: DAY, ids: list.map(function (c) { return c.id; }) };
+    state.at = 0;
+    save("koi.off.day.v1", state.day);
+    view = "study"; save("koi.off.view.v1", view); render();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    window.scrollTo(0, 0);
+  }
+  function buildSession() {
+    if (state.day && state.day.sig === sig() && state.day.day === DAY && state.day.ids.length) {
+      var found = state.day.ids.map(byId).filter(Boolean);
+      if (found.length === state.day.ids.length) { state.cards = found; return; }
+    }
+    var p = pool();
+    state.cards = p.length ? pick(p, filters.size, hash(sig()) ^ (DAY * 2654435761)) : [];
+    state.day = { sig: sig(), day: DAY, ids: state.cards.map(function (c) { return c.id; }) };
+    save("koi.off.day.v1", state.day);
+  }
+  function score() {
+    var sets = histSets(), r = Object.keys(sets.r).length, w = Object.keys(sets.w).length;
+    return { r: r, n: r + w, pct: r + w ? Math.round((r / (r + w)) * 100) : null };
+  }
+
+  function stemHTML(card) {
+    var text = card.q, list = parseMarks(marks[card.id]);
+    if (!list.length) return document.createTextNode(text);
+    var frag = document.createDocumentFragment(), cur = 0;
+    list.forEach(function (m) {
+      var s = Math.max(0, Math.min(m[0], text.length)), e = Math.max(s, Math.min(m[1], text.length));
+      if (s > cur) frag.appendChild(document.createTextNode(text.slice(cur, s)));
+      if (e > s) { var mk = el("mark", null, text.slice(s, e)); frag.appendChild(mk); }
+      cur = Math.max(cur, e);
+    });
+    if (cur < text.length) frag.appendChild(document.createTextNode(text.slice(cur)));
+    return frag;
+  }
+
+  function counts() {
+    return { n: hist.length, m: Object.keys(marks).length, ses: state.cards.length };
+  }
+  function wipeProgress() {
+    state.picked = {}; save("koi.off.picked.v1", state.picked);
+    marks = {}; save("koi.off.marks.v1", marks);
+    hist = []; for (var c = 0; c < 8; c++) save("koi.off.h.v1.c" + c, []);
+    state.day = { sig: "", day: DAY, ids: [] }; save("koi.off.day.v1", state.day);
+    state.cards = []; state.at = 0;
+    resetStep = 0; render();
+  }
+  function resetBox() {
+    var box = el("div", "koi-reset-box");
+    var c = counts();
+    if (resetStep === 0) {
+      var row = el("div", "koi-reset-row");
+      row.appendChild(el("span", "koi-label", "Progress"));
+      var link = el("button", "koi-reset-link", "Reset progress");
+      link.type = "button";
+      link.addEventListener("click", function () { resetStep = 1; render(); });
+      row.appendChild(link);
+      box.appendChild(row);
+      return box;
+    }
+    var panel = el("div", "koi-reset-panel");
+    panel.appendChild(el("p", "koi-reset-title", resetStep === 1 ? "Reset progress is locked" : "Erase your progress?"));
+    panel.appendChild(el("p", "koi-reset-copy", resetStep === 1
+      ? "Resetting wipes your answers, your highlights and the current session on this device. It cannot be undone. Unlock it to see exactly what goes."
+      : "This erases " + c.n + " answer" + (c.n === 1 ? "" : "s") + ", " + c.m + " highlight" + (c.m === 1 ? "" : "s") + " and the current session" + (c.ses ? " of " + c.ses + " question" + (c.ses === 1 ? "" : "s") : "") + " on this device. Your settings stay as they are. It cannot be undone."));
+    var acts = el("div", "koi-reset-acts");
+    var keep = el("button", "koi-reset-keep", resetStep === 1 ? "Cancel" : "Keep my progress");
+    keep.type = "button";
+    keep.addEventListener("click", function () { resetStep = 0; render(); });
+    acts.appendChild(keep);
+    var danger = el("button", "koi-reset-danger", resetStep === 1 ? "Unlock reset" : "Erase progress");
+    danger.type = "button";
+    danger.addEventListener("click", function () { if (resetStep === 1) { resetStep = 2; render(); } else { wipeProgress(); } });
+    acts.appendChild(danger);
+    panel.appendChild(acts);
+    box.appendChild(panel);
+    return box;
+  }
+
+  function renderSettings(root) {
+    var wrap = el("section", "koi-panel");
+    wrap.appendChild(el("h2", "koi-h", "Study settings"));
+
+    function seg(label, options, value, onPick) {
+      var row = el("div", "koi-row");
+      row.appendChild(el("span", "koi-label", label));
+      var group = el("div", "koi-seg");
+      options.forEach(function (o) {
+        var b = el("button", "koi-segbtn" + (o[0] === value ? " is-on" : ""), o[1]);
+        b.type = "button";
+        b.addEventListener("click", function () { onPick(o[0]); });
+        group.appendChild(b);
+      });
+      row.appendChild(group);
+      return row;
+    }
+
+    wrap.appendChild(seg("Sub-bank", [["any", "All " + BANK.length.toLocaleString("en-GB")], ["clinical", "Clinical"], ["preclinical", "Preclinical"], ["datainterpretation", "Data"]], filters.sec, function (v) {
+      filters.sec = v; filters.topics = []; save("koi.off.filters.v1", filters); render();
+    }));
+    wrap.appendChild(seg("Status", [["any", "Any"], ["new", "New"], ["wrong", "Got wrong"], ["right", "Got right"]], filters.status, function (v) {
+      filters.status = v; save("koi.off.filters.v1", filters); render();
+    }));
+    wrap.appendChild(seg("Difficulty", [["any", "Any"], ["1", "Core"], ["2", "Medium"], ["3", "Hard"]], filters.diff, function (v) {
+      filters.diff = v; save("koi.off.filters.v1", filters); render();
+    }));
+    wrap.appendChild(seg("Cards this session", [["3", "3"], ["10", "10"], ["25", "25"]], String(filters.size), function (v) {
+      filters.size = Number(v); save("koi.off.filters.v1", filters); render();
+    }));
+
+    var tRow = el("div", "koi-row koi-row-top");
+    tRow.appendChild(el("span", "koi-label", "Topics"));
+    var box = el("div", "koi-chips");
+    var topics = topicList(filters.sec);
+    var all = el("button", "koi-chip" + (!filters.topics.length ? " is-on" : ""), "All topics " + BANK.length.toLocaleString("en-GB"));
+    all.type = "button";
+    all.addEventListener("click", function () { filters.topics = []; save("koi.off.filters.v1", filters); render(); });
+    box.appendChild(all);
+    topics.forEach(function (t) {
+      var on = filters.topics.indexOf(t[0]) >= 0;
+      var b = el("button", "koi-chip" + (on ? " is-on" : ""), t[0] + " " + t[1]);
+      b.type = "button";
+      b.addEventListener("click", function () {
+        var i = filters.topics.indexOf(t[0]);
+        if (i >= 0) filters.topics.splice(i, 1); else filters.topics.push(t[0]);
+        save("koi.off.filters.v1", filters); render();
+      });
+      box.appendChild(b);
+    });
+    tRow.appendChild(box);
+    wrap.appendChild(tRow);
+
+    var p = pool(), sets = histSets();
+    var counts = { n: 0, r: 0, w: 0 };
+    BANK.forEach(function (c) { var id = shortId(c.id); if (sets.w[id]) counts.w++; else if (sets.r[id]) counts.r++; else counts.n++; });
+    wrap.appendChild(el("p", "koi-pool", p.length.toLocaleString("en-GB") + " cards match · " + counts.n.toLocaleString("en-GB") + " new, " + counts.w.toLocaleString("en-GB") + " wrong, " + counts.r.toLocaleString("en-GB") + " right"));
+
+    wrap.appendChild(resetBox());
+
+    var start = el("button", "koi-primary", "Start: " + Math.min(filters.size, p.length) + " question" + (Math.min(filters.size, p.length) === 1 ? "" : "s"));
+    start.type = "button";
+    start.addEventListener("click", startSession);
+    wrap.appendChild(start);
+    root.appendChild(wrap);
+  }
+
+  function renderStudy(root) {
+    var card = state.cards[state.at];
+    if (!card) { root.appendChild(el("p", "koi-pool", "No cards match. Open settings.")); return; }
+    var s = score(), picked = state.picked[card.id], answered = picked !== undefined;
+    var doneCount = state.cards.filter(function (c) { return state.picked[c.id] !== undefined; }).length;
+
+    var top = el("div", "koi-session-head");
+    var line = el("p", "koi-progress-line");
+    line.appendChild(el("strong", null, "Question " + (state.at + 1) + " of " + state.cards.length));
+    line.appendChild(el("span", "koi-progress-sub", " · " + doneCount + " of " + state.cards.length + " done"));
+    top.appendChild(line);
+    var sheetBtn = el("button", "koi-sheet-open", state.sheet ? "Hide sheet" : "Sheet");
+    sheetBtn.type = "button";
+    sheetBtn.addEventListener("click", function () { state.sheet = !state.sheet; render(); });
+    top.appendChild(sheetBtn);
+    root.appendChild(top);
+
+    if (state.sheet) root.appendChild(renderSheet());
+
+    var track = el("div", "koi-track");
+    var fill = el("span");
+    fill.style.width = Math.round((doneCount / Math.max(1, state.cards.length)) * 100) + "%";
+    track.appendChild(fill);
+    root.appendChild(track);
+
+    var dots = el("nav", "koi-dots");
+    state.cards.forEach(function (c, i) {
+      var b = el("button", "koi-dot" + (state.picked[c.id] === 0 ? " is-right" : state.picked[c.id] !== undefined ? " is-wrong" : "") + (i === state.at ? " is-now" : ""));
+      b.type = "button";
+      b.setAttribute("aria-label", "Question " + (i + 1));
+      b.addEventListener("click", function () { state.at = i; render(); });
+      dots.appendChild(b);
+    });
+    root.appendChild(dots);
+
+    var art = el("article", "koi-card" + (answered ? " is-answered" : ""));
+    var head = el("header", "koi-card-head");
+    head.appendChild(el("span", "koi-kicker", card.sp + (card.d ? " · " + ["", "core", "medium", "hard"][card.d] : "")));
+    head.appendChild(el("span", "koi-count", (state.at + 1) + " / " + state.cards.length));
+    art.appendChild(head);
+
+    var q = el("p", "koi-q");
+    q.appendChild(stemHTML(card));
+    q.addEventListener("pointerup", function () { markStem(q, card); });
+    art.appendChild(q);
+
+    var hint = el("p", "koi-hint");
+    if (parseMarks(marks[card.id]).length) {
+      var clear = el("button", "koi-hint-btn", "Clear highlights");
+      clear.type = "button";
+      clear.addEventListener("click", function () { delete marks[card.id]; save("koi.off.marks.v1", marks); render(); });
+      hint.appendChild(clear);
+    } else hint.textContent = "Drag across any part of the question to highlight it.";
+    art.appendChild(hint);
+
+    if (card.i && IMAGES[(card.i || "").split("/").pop()]) {
+      var img = el("img", "koi-img"); img.src = IMAGES[card.i.split("/").pop()]; img.alt = "Image for the question"; art.appendChild(img);
+    }
+
+    var opts = el("div", "koi-opts");
+    card.o.forEach(function (text, i) {
+      var st = !answered ? "idle" : i === 0 ? "right" : i === picked ? "wrong" : "off";
+      var b = el("button", "koi-opt is-" + st);
+      b.type = "button";
+      b.disabled = answered;
+      b.appendChild(el("span", "koi-key", LETTERS[i]));
+      b.appendChild(el("span", "koi-opt-text", text));
+      b.appendChild(el("span", "koi-mark", answered ? (i === 0 ? "✓" : i === picked ? "✕" : "") : ""));
+      b.addEventListener("click", function () { choose(card, i); });
+      opts.appendChild(b);
+    });
+    art.appendChild(opts);
+
+    if (answered) {
+      var ans = el("div", "koi-answer");
+      ans.appendChild(el("p", "koi-verdict " + (picked === 0 ? "is-right" : "is-wrong"), picked === 0 ? "Correct" : "Not quite"));
+      var line1 = el("div", "koi-answer-line");
+      line1.appendChild(el("span", "koi-answer-label", "Answer"));
+      line1.appendChild(el("strong", "koi-answer-text", card.o[0]));
+      ans.appendChild(line1);
+      if (picked !== 0) {
+        var line2 = el("div", "koi-answer-line is-yours");
+        line2.appendChild(el("span", "koi-answer-label", "You chose"));
+        line2.appendChild(el("span", "koi-answer-text", card.o[picked]));
+        ans.appendChild(line2);
+      }
+      var notes = el("div", "koi-notes");
+      card.ox.forEach(function (note, i) {
+        var d = el("details", "koi-note" + (i === 0 ? " is-key" : ""));
+        if (i === 0) d.open = true;
+        var sum = el("summary");
+        if (i === 0) {
+          sum.appendChild(el("span", "koi-why", "Why"));
+        } else {
+          sum.appendChild(el("span", "koi-key", LETTERS[i]));
+          sum.appendChild(document.createTextNode(card.o[i]));
+        }
+        d.appendChild(sum);
+        d.appendChild(el("p", null, note));
+        notes.appendChild(d);
+      });
+      ans.appendChild(notes);
+      art.appendChild(ans);
+    }
+
+    var nav = el("div", "koi-nav");
+    var prev = el("button", "koi-step", "Previous"); prev.type = "button"; prev.disabled = state.at === 0;
+    prev.addEventListener("click", function () { state.at = Math.max(0, state.at - 1); render(); });
+    var next = el("button", "koi-step" + (answered ? " is-next" : ""), state.at + 1 < state.cards.length ? "Next question" : "Back to the first"); next.type = "button"; next.disabled = state.at >= state.cards.length - 1;
+    next.addEventListener("click", function () { state.at = Math.min(state.cards.length - 1, state.at + 1); render(); });
+    nav.appendChild(prev); nav.appendChild(next);
+    art.appendChild(nav);
+    root.appendChild(art);
+
+    if (state.cards.every(function (c) { return state.picked[c.id] !== undefined; })) {
+      var right = state.cards.filter(function (c) { return state.picked[c.id] === 0; }).length;
+      var sum = el("div", "koi-summary");
+      sum.appendChild(el("p", "koi-summary-score", right + " of " + state.cards.length + " right"));
+      sum.appendChild(el("p", "koi-summary-sub", s.r + " of " + s.n + " right on this device · " + (s.pct === null ? 0 : s.pct) + "% overall"));
+      var again = el("button", "koi-primary", "Start a new session");
+      again.type = "button";
+      again.addEventListener("click", startSession);
+      sum.appendChild(again);
+      root.appendChild(sum);
+    }
+  }
+
+  function markStem(node, card) {
+    var sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    var range = sel.getRangeAt(0);
+    if (!node.contains(range.commonAncestorContainer)) return;
+    var pre = document.createRange();
+    pre.selectNodeContents(node);
+    pre.setEnd(range.startContainer, range.startOffset);
+    var start = pre.toString().length, len = range.toString().length;
+    if (len < 2) return;
+    var list = parseMarks(marks[card.id]).concat([[start, start + len]]).sort(function (a, b) { return a[0] - b[0]; });
+    var merged = [];
+    list.forEach(function (m) { var last = merged[merged.length - 1]; if (last && m[0] <= last[1]) last[1] = Math.max(last[1], m[1]); else merged.push([m[0], m[1]]); });
+    marks[card.id] = merged.map(function (m) { return m[0] + "-" + m[1]; }).join(",");
+    var keys = Object.keys(marks);
+    for (var i = 0; i < keys.length - MARK_CARDS; i++) delete marks[keys[i]];
+    save("koi.off.marks.v1", marks);
+    sel.removeAllRanges();
+    render();
+  }
+
+  function choose(card, index) {
+    if (state.picked[card.id] !== undefined) return;
+    var keepY = window.scrollY;
+    state.picked[card.id] = index;
+    save("koi.off.picked.v1", state.picked);
+    pushHist(shortId(card.id), index === 0);
+    render();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    window.scrollTo(0, keepY);
+    requestAnimationFrame(function () { window.scrollTo(0, keepY); });
+    setTimeout(function () { window.scrollTo(0, keepY); }, 60);
+  }
+
+  function renderSheet() {
+    var sheet = el("section", "koi-sheet");
+    var head = el("div", "koi-sheet-head");
+    head.appendChild(el("h2", null, "Reference sheet"));
+    var close = el("button", "koi-sheet-close", "✕"); close.type = "button";
+    close.setAttribute("aria-label", "Close reference sheet");
+    close.addEventListener("click", function () { state.sheet = false; render(); });
+    head.appendChild(close);
+    sheet.appendChild(head);
+    sheet.appendChild(el("p", "koi-sheet-note", "Adult ranges, quoted as published by UK NHS laboratories. Ranges vary between labs, so check your own trust's handbook before quoting a number in an exam answer."));
+    var body = el("div", "koi-sheet-body");
+    REFERENCE.forEach(function (g) {
+      var sec = el("section", "koi-sheet-group");
+      sec.appendChild(el("h3", null, g.group));
+      var t = el("table"), tb = el("tbody");
+      g.rows.forEach(function (r) {
+        var tr = el("tr"), th = el("th"); th.setAttribute("scope", "row"); th.textContent = r[0];
+        tr.appendChild(th); tr.appendChild(el("td", null, r[1])); tb.appendChild(tr);
+      });
+      t.appendChild(tb); sec.appendChild(t);
+      var src = el("p", "koi-sheet-src");
+      var a = el("a", null, g.src); a.href = g.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      src.appendChild(a); sec.appendChild(src);
+      body.appendChild(sec);
+    });
+    sheet.appendChild(body);
+    return sheet;
+  }
+
+  function render() {
+    var root = document.getElementById("root");
+    root.replaceChildren();
+    var sc = score();
+    var bar = el("div", "koi-bar koi-topbar");
+    var left = el("div", "koi-bar-left");
+    left.appendChild(el("p", "koi-brand", "Quesmed"));
+    left.appendChild(el("p", "koi-bar-sub", sc.pct === null ? "no score yet" : sc.pct + "% correct · " + sc.r + " of " + sc.n));
+    bar.appendChild(left);
+    var gear = el("button", "koi-gear", view === "study" ? "Settings" : "Questions");
+    gear.type = "button";
+    gear.addEventListener("click", function () { view = view === "study" ? "settings" : "study"; save("koi.off.view.v1", view); if (view === "study") buildSession(); render(); });
+    bar.appendChild(gear);
+    root.appendChild(bar);
+    if (view === "settings") renderSettings(root); else { buildSession(); renderStudy(root); }
+  }
+
+  function start() {
+    var b64 = document.getElementById("koi-bank").textContent.trim();
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    if (typeof DecompressionStream !== "function") {
+      document.getElementById("root").textContent = "This browser cannot unpack the bank (no DecompressionStream). iOS 16.4 or later is needed.";
+      return;
+    }
+    new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function (text) {
+      BANK = JSON.parse(text);
+      document.getElementById("loading").remove();
+      render();
+    }).catch(function (e) {
+      document.getElementById("root").textContent = "The bank did not load: " + e.message;
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", start);
+})();
