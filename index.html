@@ -376,6 +376,13 @@ var KoiZip = (function () {
     if (b && b.bank) { boot(b); } else { showImport(); }
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
+  var BUILD = '2026-12-30T1504';
+  function checkBuild() {
+    fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
+      if (v && v.build && v.build !== BUILD) location.replace('./?v=' + encodeURIComponent(v.build));
+    }).catch(function () {});
+  }
+
   if ('serviceWorker' in navigator) {
     var hadController = !!navigator.serviceWorker.controller, reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
@@ -384,6 +391,8 @@ var KoiZip = (function () {
       location.reload();
     });
     window.addEventListener('load', function () {
+      checkBuild();
+      setTimeout(checkBuild, 8000);
       navigator.serviceWorker.register('./sw.js').then(function (reg) {
         try { reg.update(); } catch (e) {}
         document.addEventListener('visibilitychange', function () {
