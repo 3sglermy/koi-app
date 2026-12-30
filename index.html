@@ -376,7 +376,7 @@ var KoiZip = (function () {
     if (b && b.bank) { boot(b); } else { showImport(); }
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-30T1540';
+  var BUILD = '2026-12-30T1545';
   function checkBuild() {
     fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
       if (v && v.build && v.build !== BUILD) location.replace('./?v=' + encodeURIComponent(v.build));
