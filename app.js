@@ -458,7 +458,7 @@
     cur.n++; if (ok) cur.r++;
     cur.w = ok ? 0 : 1;
     cur.b = ok ? Math.min(GAPS.length - 1, cur.b + 1) : -1;
-    cur.d = DAY + (ok ? GAPS[cur.b] : MISS_GAP);
+    cur.d = ok ? DAY + GAPS[cur.b] : DAY;   /* a miss is due straight away, so it comes back next session */
     srs[sid] = cur; saveSrs();
     render();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
