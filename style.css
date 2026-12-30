@@ -752,9 +752,21 @@ body { background: #f6f1e7; }
 
 /* highlighting: our own pointer drag, stronger marks, a hint that always shows what to do */
 .koi-q { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
-.koi-q mark { background: #ffe27a; color: inherit; border-radius: 3px; padding: 1px 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.koi-q mark { background: #ffe066; color: inherit; border-radius: 2px; padding: 0.16em 0.1em 0.2em; margin: 0 -0.02em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .koi-q mark.is-pending { background: #ffcf3d; }
 .koi-hint { display: flex; align-items: center; gap: 7px; }
 .koi-hint-pen { flex: none; color: #c98f00; font-size: 9px; }
 .koi-hint-text { flex: 1 1 auto; }
 .koi-hint-btn { flex: none; font-weight: 600; }
+
+/* Quesmed's stems and notes carry pipe tables and bullet lists; render them, do not print the pipes */
+.koi-md-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 13px; }
+.koi-md-table th, .koi-md-table td { border-bottom: 1px solid var(--koi-line); padding: 5px 8px; text-align: left; vertical-align: top; }
+.koi-md-table th { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--koi-ink-2); border-bottom: 1px solid var(--koi-rule); }
+.koi-md-list { margin: 8px 0 14px; padding-left: 18px; }
+.koi-md-list li { margin: 0 0 4px; }
+.koi-md-h { font-weight: 600; margin: 12px 0 6px; }
+.koi-md-p { margin: 0 0 10px; }
+.koi-run { }
+.koi-note-body p { margin: 0 0 8px; }
+.koi-note-body ul, .koi-note-body ol { margin: 0 0 8px; padding-left: 18px; }

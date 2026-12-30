@@ -168,24 +168,136 @@
     return { r: r, n: r + w, pct: r + w ? Math.round((r / (r + w)) * 100) : null };
   }
 
-  function stemHTML(card, pending) {
-    var text = card.q, stored = parseMarks(marks[card.id]);
-    var list = stored.map(function (m, i) { return [m[0], m[1], i, 0]; });
-    if (pending && pending[1] > pending[0]) list.push([pending[0], pending[1], -1, 1]);
-    if (!list.length) return document.createTextNode(text);
-    list.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
-    var frag = document.createDocumentFragment(), cur = 0;
-    list.forEach(function (m) {
-      var s = Math.max(0, Math.min(m[0], text.length)), e = Math.max(s, Math.min(m[1], text.length));
-      if (s > cur) frag.appendChild(document.createTextNode(text.slice(cur, s)));
-      if (e > s) {
-        var mk = el("mark", m[3] ? "is-pending" : null, text.slice(s, e));
-        if (m[2] >= 0) mk.setAttribute("data-mi", String(m[2]));
-        frag.appendChild(mk);
+  /* ---- markdown-lite: Quesmed's stems and notes carry pipe tables, bullet lists and the odd heading ---- */
+  function mdCells(L) {
+    var line = L.line, cuts = [], i;
+    for (i = 0; i < line.length; i++) if (line.charAt(i) === "|") cuts.push(i);
+    var out = [];
+    for (i = 0; i + 1 < cuts.length; i++) {
+      var from = cuts[i] + 1, to = cuts[i + 1], raw = line.slice(from, to);
+      var lead = raw.length - raw.replace(/^\s+/, "").length;
+      out.push({ text: raw.trim(), s0: L.s0 + from + lead });
+    }
+    return out;
+  }
+  function isSep(row) { return row.length && row.every(function (c) { return c.text && /^[-: ]+$/.test(c.text); }); }
+  function mdBlocks(text) {
+    var lines = [], pos = 0, i;
+    text.split("\n").forEach(function (line) { lines.push({ line: line, s0: pos }); pos += line.length + 1; });
+    var blocks = [];
+    i = 0;
+    while (i < lines.length) {
+      var L = lines[i], t = L.line.trim();
+      if (!t) { i++; continue; }
+      if (t.charAt(0) === "|") {
+        var rows = [], head = null;
+        while (i < lines.length && lines[i].line.trim().charAt(0) === "|") {
+          var cells = mdCells(lines[i]);
+          if (isSep(cells)) { if (!head && rows.length) head = rows.shift(); }
+          else rows.push(cells);
+          i++;
+        }
+        if (rows.length) blocks.push({ kind: "table", head: head, rows: rows });
+        continue;
       }
-      cur = Math.max(cur, e);
+      if (/^[-*]\s+/.test(t)) {
+        var items = [];
+        while (i < lines.length && /^\s*[-*]\s+/.test(lines[i].line)) {
+          var m = lines[i].line.match(/^\s*[-*]\s+/);
+          items.push({ text: lines[i].line.slice(m[0].length), s0: lines[i].s0 + m[0].length });
+          i++;
+        }
+        blocks.push({ kind: "ul", items: items });
+        continue;
+      }
+      if (/^\d+[.)]\s+/.test(t)) {
+        var oitems = [];
+        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i].line)) {
+          var om = lines[i].line.match(/^\s*\d+[.)]\s+/);
+          oitems.push({ text: lines[i].line.slice(om[0].length), s0: lines[i].s0 + om[0].length });
+          i++;
+        }
+        blocks.push({ kind: "ol", items: oitems });
+        continue;
+      }
+      if (/^#{1,4}\s+/.test(t)) {
+        var hm = L.line.match(/^\s*#{1,4}\s+/);
+        blocks.push({ kind: "h", text: L.line.slice(hm[0].length), s0: L.s0 + hm[0].length });
+        i++;
+        continue;
+      }
+      var para = [];
+      while (i < lines.length) {
+        var tl = lines[i].line.trim();
+        if (!tl || tl.charAt(0) === "|" || /^[-*]\s+/.test(tl) || /^\d+[.)]\s+/.test(tl) || /^#{1,4}\s+/.test(tl)) break;
+        para.push(lines[i]);
+        i++;
+      }
+      blocks.push({ kind: "p", lines: para });
+    }
+    return blocks;
+  }
+  /* one run of text, wrapped so a caret inside it can be mapped back to a character offset */
+  function emitRun(parent, text, s0, markList, inline) {
+    var span = el("span", "koi-run");
+    span.setAttribute("data-s0", String(s0));
+    if (!text) { parent.appendChild(span); return span; }
+    var len = text.length, cur = 0;
+    var hits = (markList || []).filter(function (m) { return m[1] > s0 && m[0] < s0 + len; })
+      .map(function (m) { return [Math.max(0, m[0] - s0), Math.min(len, m[1] - s0), m[2]]; })
+      .sort(function (a, b) { return a[0] - b[0]; });
+    function plain(t) {
+      if (!inline) { if (t) span.appendChild(document.createTextNode(t)); return; }
+      var rest = t;
+      var re = /\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*/g, last = 0, mm;
+      while ((mm = re.exec(rest))) {
+        if (mm.index > last) span.appendChild(document.createTextNode(rest.slice(last, mm.index)));
+        var tag = mm[1] || mm[2] ? "strong" : "em";
+        span.appendChild(el(tag, null, mm[1] || mm[2] || mm[3]));
+        last = re.lastIndex;
+      }
+      if (last < rest.length) span.appendChild(document.createTextNode(rest.slice(last)));
+    }
+    hits.forEach(function (h) {
+      if (h[0] > cur) plain(text.slice(cur, h[0]));
+      var mk = el("mark", null, text.slice(h[0], h[1]));
+      if (h[2] != null && h[2] >= 0) mk.setAttribute("data-mi", String(h[2]));
+      span.appendChild(mk);
+      cur = Math.max(cur, h[1]);
     });
-    if (cur < text.length) frag.appendChild(document.createTextNode(text.slice(cur)));
+    if (cur < len) plain(text.slice(cur));
+    parent.appendChild(span);
+    return span;
+  }
+  function renderMarkdown(container, text, markList, inline) {
+    mdBlocks(text).forEach(function (b) {
+      if (b.kind === "table") {
+        var tbl = el("table", "koi-md-table");
+        if (b.head) { var thead = el("thead"), htr = el("tr"); b.head.forEach(function (c) { var th = el("th"); emitRun(th, c.text, c.s0, markList, inline); htr.appendChild(th); }); thead.appendChild(htr); tbl.appendChild(thead); }
+        var tb = el("tbody");
+        b.rows.forEach(function (row) { var tr = el("tr"); row.forEach(function (c) { var td = el("td"); emitRun(td, c.text, c.s0, markList, inline); tr.appendChild(td); }); tb.appendChild(tr); });
+        tbl.appendChild(tb);
+        container.appendChild(tbl);
+      } else if (b.kind === "ul" || b.kind === "ol") {
+        var list = el(b.kind, "koi-md-list");
+        b.items.forEach(function (it) { var li = el("li"); emitRun(li, it.text, it.s0, markList, inline); list.appendChild(li); });
+        container.appendChild(list);
+      } else if (b.kind === "h") {
+        var h = el("p", "koi-md-h");
+        emitRun(h, b.text, b.s0, markList, inline);
+        container.appendChild(h);
+      } else {
+        var p = el("p", "koi-md-p");
+        b.lines.forEach(function (l, idx) { if (idx) p.appendChild(document.createTextNode("\n")); emitRun(p, l.line, l.s0, markList, false); });
+        container.appendChild(p);
+      }
+    });
+  }
+  function stemHTML(card, pending) {
+    var frag = document.createDocumentFragment();
+    var list = parseMarks(marks[card.id]).map(function (m, i) { return [m[0], m[1], i]; });
+    if (pending && pending[1] > pending[0]) list.push([pending[0], pending[1], -1]);
+    renderMarkdown(frag, card.q, list, false);
     return frag;
   }
 
@@ -416,7 +528,9 @@
           sum.appendChild(document.createTextNode(card.o[i]));
         }
         d.appendChild(sum);
-        d.appendChild(el("p", null, note));
+        var noteBox = el("div", "koi-note-body");
+        renderMarkdown(noteBox, note, null, true);
+        d.appendChild(noteBox);
         notes.appendChild(d);
       });
       ans.appendChild(notes);
@@ -458,10 +572,13 @@
       if (pos) { range = document.createRange(); range.setStart(pos.offsetNode, pos.offset); range.collapse(true); }
     }
     if (!range || !node.contains(range.startContainer)) return null;
+    var holder = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
+    while (holder && holder !== node && !holder.hasAttribute("data-s0")) holder = holder.parentElement;
+    if (!holder || !holder.hasAttribute("data-s0")) return null;
     var pre = document.createRange();
-    pre.selectNodeContents(node);
+    pre.selectNodeContents(holder);
     pre.setEnd(range.startContainer, range.startOffset);
-    return pre.toString().length;
+    return Number(holder.getAttribute("data-s0")) + pre.toString().length;
   }
 
   function paintPending() {
@@ -476,6 +593,10 @@
   }
 
   function addMark(card, start, end) {
+    var text = card.q || "";
+    while (start > 0 && !/\s/.test(text.charAt(start - 1))) start--;
+    while (end < text.length && !/\s/.test(text.charAt(end))) end++;
+    if (end - start < 2) return;
     var list = parseMarks(marks[card.id]).concat([[start, end]]).sort(function (a, b) { return a[0] - b[0]; });
     var merged = [];
     list.forEach(function (m) { var last = merged[merged.length - 1]; if (last && m[0] <= last[1]) last[1] = Math.max(last[1], m[1]); else merged.push([m[0], m[1]]); });
