@@ -168,14 +168,21 @@
     return { r: r, n: r + w, pct: r + w ? Math.round((r / (r + w)) * 100) : null };
   }
 
-  function stemHTML(card) {
-    var text = card.q, list = parseMarks(marks[card.id]);
+  function stemHTML(card, pending) {
+    var text = card.q, stored = parseMarks(marks[card.id]);
+    var list = stored.map(function (m, i) { return [m[0], m[1], i, 0]; });
+    if (pending && pending[1] > pending[0]) list.push([pending[0], pending[1], -1, 1]);
     if (!list.length) return document.createTextNode(text);
+    list.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
     var frag = document.createDocumentFragment(), cur = 0;
     list.forEach(function (m) {
       var s = Math.max(0, Math.min(m[0], text.length)), e = Math.max(s, Math.min(m[1], text.length));
       if (s > cur) frag.appendChild(document.createTextNode(text.slice(cur, s)));
-      if (e > s) { var mk = el("mark", null, text.slice(s, e)); frag.appendChild(mk); }
+      if (e > s) {
+        var mk = el("mark", m[3] ? "is-pending" : null, text.slice(s, e));
+        if (m[2] >= 0) mk.setAttribute("data-mi", String(m[2]));
+        frag.appendChild(mk);
+      }
       cur = Math.max(cur, e);
     });
     if (cur < text.length) frag.appendChild(document.createTextNode(text.slice(cur)));
@@ -343,16 +350,27 @@
 
     var q = el("p", "koi-q");
     q.appendChild(stemHTML(card));
-    q.addEventListener("pointerup", function () { markStem(q, card); });
+    attachHighlighter(q, card);
     art.appendChild(q);
 
     var hint = el("p", "koi-hint");
-    if (parseMarks(marks[card.id]).length) {
-      var clear = el("button", "koi-hint-btn", "Clear highlights");
+    var nMark = parseMarks(marks[card.id]).length;
+    var pen = el("span", "koi-hint-pen");
+    pen.setAttribute("aria-hidden", "true");
+    pen.textContent = "\u25AE";
+    hint.appendChild(pen);
+    hint.appendChild(el("span", "koi-hint-text", nMark
+      ? nMark + (nMark === 1 ? " highlight" : " highlights") + " on this card \u00b7 tap one to remove it"
+      : "Drag across the question to highlight it."));
+    if (nMark) {
+      var clear = el("button", "koi-hint-btn", "Clear all");
       clear.type = "button";
-      clear.addEventListener("click", function () { delete marks[card.id]; save("koi.off.marks.v1", marks); render(); });
+      clear.addEventListener("click", function (e) {
+        e.preventDefault(); e.stopPropagation();
+        delete marks[card.id]; save("koi.off.marks.v1", marks); render();
+      });
       hint.appendChild(clear);
-    } else hint.textContent = "Drag across any part of the question to highlight it.";
+    }
     art.appendChild(hint);
 
     if (card.i && IMAGES[(card.i || "").split("/").pop()]) {
@@ -427,25 +445,99 @@
     }
   }
 
-  function markStem(node, card) {
-    var sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
-    var range = sel.getRangeAt(0);
-    if (!node.contains(range.commonAncestorContainer)) return;
+  /* Highlighting without the browser's own text selection: iOS never starts a selection from a
+     plain drag, and its long-press callout gets in the way, so we read the caret under the finger
+     ourselves and paint our own preview. Tap a highlight to remove it. */
+  var drag = null, paintQueued = false;
+
+  function caretOffset(node, x, y) {
+    var range = null;
+    if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(x, y);
+    else if (document.caretPositionFromPoint) {
+      var pos = document.caretPositionFromPoint(x, y);
+      if (pos) { range = document.createRange(); range.setStart(pos.offsetNode, pos.offset); range.collapse(true); }
+    }
+    if (!range || !node.contains(range.startContainer)) return null;
     var pre = document.createRange();
     pre.selectNodeContents(node);
     pre.setEnd(range.startContainer, range.startOffset);
-    var start = pre.toString().length, len = range.toString().length;
-    if (len < 2) return;
-    var list = parseMarks(marks[card.id]).concat([[start, start + len]]).sort(function (a, b) { return a[0] - b[0]; });
+    return pre.toString().length;
+  }
+
+  function paintPending() {
+    if (paintQueued) return;
+    paintQueued = true;
+    requestAnimationFrame(function () {
+      paintQueued = false;
+      if (!drag) return;
+      var a = Math.min(drag.a, drag.b), b = Math.max(drag.a, drag.b);
+      drag.node.replaceChildren(stemHTML(drag.card, [a, b]));
+    });
+  }
+
+  function addMark(card, start, end) {
+    var list = parseMarks(marks[card.id]).concat([[start, end]]).sort(function (a, b) { return a[0] - b[0]; });
     var merged = [];
     list.forEach(function (m) { var last = merged[merged.length - 1]; if (last && m[0] <= last[1]) last[1] = Math.max(last[1], m[1]); else merged.push([m[0], m[1]]); });
     marks[card.id] = merged.map(function (m) { return m[0] + "-" + m[1]; }).join(",");
     var keys = Object.keys(marks);
     for (var i = 0; i < keys.length - MARK_CARDS; i++) delete marks[keys[i]];
     save("koi.off.marks.v1", marks);
-    sel.removeAllRanges();
     render();
+  }
+
+  function removeMark(card, index) {
+    var list = parseMarks(marks[card.id]);
+    if (index < 0 || index >= list.length) return;
+    list.splice(index, 1);
+    if (list.length) marks[card.id] = list.map(function (m) { return m[0] + "-" + m[1]; }).join(",");
+    else delete marks[card.id];
+    save("koi.off.marks.v1", marks);
+    render();
+  }
+
+  function attachHighlighter(node, card) {
+    node.addEventListener("pointerdown", function (e) {
+      if (e.button != null && e.button !== 0) return;
+      var off = caretOffset(node, e.clientX, e.clientY);
+      if (off === null) return;
+      drag = { node: node, card: card, a: off, b: off, moved: false };
+      try { node.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+      e.preventDefault();
+    });
+    node.addEventListener("pointermove", function (e) {
+      if (!drag || drag.node !== node) return;
+      var off = caretOffset(node, e.clientX, e.clientY);
+      if (off === null) return;
+      if (Math.abs(off - drag.a) >= 2) drag.moved = true;
+      drag.b = off;
+      paintPending();
+      e.preventDefault();
+    });
+    node.addEventListener("pointerup", function (e) {
+      if (!drag || drag.node !== node) return;
+      var d = drag;
+      drag = null;
+      var start = Math.min(d.a, d.b), end = Math.max(d.a, d.b);
+      if (!d.moved || end - start < 2) {
+        var hit = document.elementFromPoint(e.clientX, e.clientY);
+        while (hit && hit !== node && !(hit.tagName === "MARK")) hit = hit.parentElement;
+        if (hit && hit !== node && hit.tagName === "MARK" && hit.hasAttribute("data-mi")) {
+          removeMark(card, Number(hit.getAttribute("data-mi")));
+        } else {
+          node.replaceChildren(stemHTML(card));
+        }
+        e.preventDefault();
+        return;
+      }
+      e.preventDefault();
+      addMark(card, start, end);
+    });
+    node.addEventListener("pointercancel", function () {
+      if (!drag || drag.node !== node) return;
+      drag = null;
+      node.replaceChildren(stemHTML(card));
+    });
   }
 
   function choose(card, index) {

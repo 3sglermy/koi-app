@@ -749,3 +749,12 @@ body { background: #f6f1e7; }
 
 /* keep the primary button inside the card on narrow screens */
 .koi-primary { box-sizing: border-box; max-width: 100%; }
+
+/* highlighting: our own pointer drag, stronger marks, a hint that always shows what to do */
+.koi-q { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
+.koi-q mark { background: #ffe27a; color: inherit; border-radius: 3px; padding: 1px 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.koi-q mark.is-pending { background: #ffcf3d; }
+.koi-hint { display: flex; align-items: center; gap: 7px; }
+.koi-hint-pen { flex: none; color: #c98f00; font-size: 9px; }
+.koi-hint-text { flex: 1 1 auto; }
+.koi-hint-btn { flex: none; font-weight: 600; }
