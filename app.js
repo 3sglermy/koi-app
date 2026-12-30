@@ -254,8 +254,28 @@
     var hits = (markList || []).filter(function (m) { return m[1] > s0 && m[0] < s0 + len; })
       .map(function (m) { return [Math.max(0, m[0] - s0), Math.min(len, m[1] - s0), m[2]]; })
       .sort(function (a, b) { return a[0] - b[0]; });
+    function fmt(node, t) {
+      /* the notes nest markers (==**levetiracetam 60 mg/kg**==), so formatting recurses
+         inside a highlight or an underline */
+      var re2 = rich
+        ? /\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*|==([^=]+)==|\+\+([^+]+)\+\+/g
+        : /\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*/g;
+      var last2 = 0, m2, kid;
+      while ((m2 = re2.exec(t))) {
+        if (m2.index > last2) node.appendChild(document.createTextNode(t.slice(last2, m2.index)));
+        if (m2[1] || m2[2]) kid = el("strong", null, m2[1] || m2[2]);
+        else if (m2[3]) kid = el("em", null, m2[3]);
+        else if (m2[4]) { kid = el("mark", "koi-md-hl"); fmt(kid, m2[4]); }
+        else if (m2[5]) { kid = el("u", "koi-md-u"); fmt(kid, m2[5]); }
+        if (kid) node.appendChild(kid);
+        last2 = re2.lastIndex;
+      }
+      if (last2 < t.length) node.appendChild(document.createTextNode(t.slice(last2)));
+    }
     function plain(t) {
       if (!inline) { if (t) span.appendChild(document.createTextNode(t)); return; }
+      fmt(span, t);
+      return;
       var rest = t, last = 0, mm;
       /* the notes also carry ==highlight== and ++underline++; the bank's own text does not,
          and "++" turns up in stems as Ca++, so those two only apply to note text (rich) */
@@ -351,6 +371,18 @@
         else { cap = left; t = right; }
       }
     }
+    /* a marker that straddles the arrow (==under 55 -> ACE inhibitor ...==) gets split in two
+       by the branch split above; drop the leftover halves so no raw == or ** reaches a box */
+    function balance(str, m) {
+      if (!str) return str;
+      var c = str.split(m).length - 1;
+      return (c % 2) ? str.split(m).join("") : str;
+    }
+    ["==", "++", "**"].forEach(function (m) { label = balance(label, m); cap = balance(cap, m); t = balance(t, m); });
+    /* labels and captions are small print: markers there are structure, not emphasis, so strip them */
+    function clean(str) { return str ? str.split("==").join("").split("**").join("").split("++").join("") : str; }
+    label = clean(label); cap = clean(cap);
+    t = t.replace(/^\s*(?:\u2192|->)\s*/, "");
     return { label: label, cap: cap, text: t.replace(/\s*(?:->)\s*/g, " \u2192 ") };
   }
   function renderOutlineFlow(host, text) {
@@ -381,34 +413,26 @@
       return row;
     }
     function arrow(hostEl) { hostEl.appendChild(el("span", "koi-flow-arrow", "\u2193")); }
-    /* a fork: one decision, alternatives side by side, no arrows between them */
-    function forkInto(hostEl, kids) {
-      arrow(hostEl);
-      var fork = el("div", "koi-flow-fork");
-      kids.forEach(function (k, i) { renderNode(k, fork, true, i === kids.length - 1); });
-      hostEl.appendChild(fork);
-    }
-    /* the spine picks up again below a fork: a bar gathering the alternatives, then one arrow */
-    function join(hostEl) {
-      var j = el("div", "koi-flow-join");
-      j.appendChild(el("i"));
-      j.appendChild(el("span", "koi-flow-join-a", "\u2193"));
-      j.appendChild(el("i"));
-      hostEl.appendChild(j);
-    }
-    function renderNode(node, hostEl, isAlt, isLastAlt) {
-      var row = boxRow(node);
-      if (isAlt) row.className += " is-alt" + (isLastAlt ? " is-last" : "");
-      hostEl.appendChild(row);
+    /* every node owns a cell: its box and everything hanging under it, so a nested
+       branch never becomes a sibling of the box it came from */
+    function renderNode(node, hostEl, isAlt) {
+      var cell = el("div", "koi-flow-cell" + (isAlt ? " is-alt" : ""));
+      cell.appendChild(boxRow(node));
       var kids = node.children;
-      if (!kids.length) return;
-      if (kids.length === 1) { arrow(hostEl); renderNode(kids[0], hostEl, isAlt, isLastAlt); return; }
-      forkInto(hostEl, kids);
+      if (kids.length === 1) {
+        arrow(cell);
+        renderNode(kids[0], cell, false);
+      } else if (kids.length > 1) {
+        arrow(cell);
+        var fork = el("div", "koi-flow-fork");
+        kids.forEach(function (k) { renderNode(k, fork, true); });
+        cell.appendChild(fork);
+      }
+      hostEl.appendChild(cell);
     }
     root.children.forEach(function (node, i) {
-      var prev = root.children[i - 1];
-      if (i > 0) { if (prev && prev.children.length > 1) join(wrap); else arrow(wrap); }
-      renderNode(node, wrap, false, false);
+      if (i > 0) arrow(wrap);
+      renderNode(node, wrap, false);
     });
     host.appendChild(wrap);
   }
