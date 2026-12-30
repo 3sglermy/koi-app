@@ -13,6 +13,8 @@
 <body>
 <div class="koi-wrap koi">
   <div id="import" hidden>
+    <div class="koi-bar koi-topbar"><div class="koi-bar-left"><p class="koi-brand">Quesmed</p></div></div>
+    <div class="koi-import-body">
     <section class="koi-panel">
       <h2 class="koi-h">Import your bank</h2>
       <p class="koi-pool">Pick <strong>koi-bank.txt</strong> (or koi-bank.zip, or koi-bank.json) from this device. It is unpacked and kept here; nothing is uploaded and nothing needs unzipping first.</p>
@@ -20,6 +22,7 @@
       <input id="file" type="file" accept=".txt,.zip,.json,text/plain,application/zip,application/x-zip-compressed,application/json" style="position:absolute;left:-9999px">
       <p class="koi-pool" id="status"></p>
     </section>
+    </div>
   </div>
   <div id="loading" hidden>Unpacking the cards…</div>
   <div id="root"></div>
