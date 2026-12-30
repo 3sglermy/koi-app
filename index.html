@@ -320,7 +320,10 @@ var KoiZip = (function () {
           if (!b || !b.bank || !b.images) throw new Error('That file is not a Koi bank bundle.');
           status.textContent = 'Saving on this device…';
           return put('bank', b);
-        }).then(function () { location.reload(); }).catch(function (err) {
+        }).then(function () {
+          try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('koi.') === 0) localStorage.removeItem(k); }); } catch (e) {}
+          location.reload();
+        }).catch(function (err) {
           status.textContent = 'Could not read it: ' + (err && err.message ? err.message : err);
         });
       };
