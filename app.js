@@ -372,12 +372,43 @@
     for (var i = 0; i < NOTES.length; i++) if (NOTES[i].slug === slug) return NOTES[i];
     return null;
   }
-  /* one note per card, matched on the stem only, longest phrase wins */
+  /* A note fires only when the condition is the subject of the question, not a passing
+     mention: the phrase has to be in the question line or the correct answer, or the card's
+     own topic has to belong to the note's specialty. Otherwise no note. */
+  var NOTE_TOPICS = {
+    "Cardiology": ["Cardiology", "ECG Interpretation", "CVS Physiology", "Pathology: Cardio"],
+    "Respiratory": ["Respiratory", "Resp Physiology", "Pathology: Resp"],
+    "Endocrinology and diabetes": ["Endocrinology", "Endocrine Physiology", "Clinical Chemistry", "Biochemistry"],
+    "Gastroenterology": ["Gastroenterology", "GI Physiology", "Pathology: Gastro", "General Surgery"],
+    "Gastroenterology and hepatology": ["Gastroenterology", "GI Physiology", "Pathology: Gastro", "General Surgery"],
+    "Gynaecology": ["Gynaecology", "Repro Physiology", "Breast Disease"],
+    "Haematology": ["Haematology"],
+    "Infectious Diseases": ["Infectious Diseases", "Microbiology"],
+    "Neurology": ["Neurology", "Neuroscience", "Pathology: Neuro"],
+    "Obstetrics": ["Obstetrics", "Repro Physiology"],
+    "Paediatrics": ["Paediatrics", "Embryology"],
+    "Psychiatry": ["Psychiatry"],
+    "Renal medicine": ["Nephrology", "Renal Physiology", "Pathology: Renal", "Urology"],
+    "Rheumatology": ["Rheumatology", "Orthopaedics", "MSK Physiology"]
+  };
+  function questionLine(text) {
+    var parts = String(text || "").split(/\n\s*\n/).filter(function (p) { return p.trim(); });
+    return parts.length ? parts[parts.length - 1] : "";
+  }
   function noteFor(card) {
     if (!NOTES.length || !card || !card.q) return null;
     if (!noteIdx) buildNoteIndex();
-    var hay = " " + normText(card.q) + " ";
-    for (var i = 0; i < noteIdx.length; i++) if (hay.indexOf(noteIdx[i].key) >= 0) return noteBySlug(noteIdx[i].slug);
+    var stem = " " + normText(card.q) + " ";
+    var ql = " " + normText(questionLine(card.q)) + " ";
+    var ans = " " + normText(card.o && card.o[0] ? card.o[0] : "") + " ";
+    for (var i = 0; i < noteIdx.length; i++) {
+      var e = noteIdx[i];
+      if (stem.indexOf(e.key) < 0) continue;
+      if (ql.indexOf(e.key) >= 0 || ans.indexOf(e.key) >= 0) return noteBySlug(e.slug);
+      var n = noteBySlug(e.slug);
+      var topics = NOTE_TOPICS[n.specialty] || [n.specialty];
+      return topics.indexOf(card.sp) >= 0 ? n : null;
+    }
     return null;
   }
   function noteCount() { return NOTES.length; }
