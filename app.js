@@ -22,15 +22,50 @@
   /* Spaced repetition, the same shape the Koi extension uses: a right answer
      pushes the card out 3, 7, 14, 30 then 60 days; a miss brings it back tomorrow. */
   var GAPS = [3, 7, 14, 30, 60], MISS_GAP = 1;
+  var mode = store("koi.off.mode.v1", "exam");   /* exam: random like the real paper; adaptive: spaced repetition */
   var srs = store("koi.off.srs.v1", {});
   function saveSrs() { save("koi.off.srs.v1", srs); }
   function shuffle(a) {
     for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
     return a;
   }
-  /* What to ask: mostly cards that are due, misses before the merely overdue,
-     the rest new cards, then fill. The order is shuffled every session. */
+  /* Recent accuracy, used only by the adaptive mode to steer difficulty. */
+  function recentAccuracy() {
+    var tail = hist.slice(Math.max(0, hist.length - 40));
+    if (!tail.length) return null;
+    var r = 0;
+    for (var i = 0; i < tail.length; i++) if (tail[i].charAt(0) === "r") r++;
+    return r / tail.length;
+  }
+  /* Weighted pick without replacement, used for the difficulty mix. */
+  function weightedTake(list, want, weightOf) {
+    var pool = list.slice(), out = [];
+    while (out.length < want && pool.length) {
+      var total = 0, i;
+      for (i = 0; i < pool.length; i++) total += weightOf(pool[i]);
+      var x = Math.random() * total, pickAt = pool.length - 1;
+      for (i = 0; i < pool.length; i++) { x -= weightOf(pool[i]); if (x <= 0) { pickAt = i; break; } }
+      out.push(pool[pickAt]);
+      pool.splice(pickAt, 1);
+    }
+    return out;
+  }
+  function difficultyWeight(acc) {
+    return function (c) {
+      var d = Number(c.d) || 2;
+      if (acc === null) return 1;
+      if (acc >= 0.75) return d === 3 ? 3 : d === 2 ? 2 : 1;      /* doing well: harder */
+      if (acc <= 0.45) return d === 1 ? 3 : d === 2 ? 2 : 1;      /* struggling: easier */
+      return 1;
+    };
+  }
+  /* What to ask. Exam mode is a plain random draw, the way a real AKT paper reads:
+     random cards, random difficulty mix, a new order every session and after a reset.
+     Adaptive mode brings back what is due, misses before the merely overdue, and
+     leans the difficulty towards what the last 40 answers say about him. */
   function selectSession(p, n) {
+    if (mode !== "adaptive") return shuffle(p.slice()).slice(0, Math.min(n, p.length));
+    var acc = recentAccuracy();
     var want = Math.min(n, p.length), out = [], seen = {}, today = DAY;
     var due = [], fresh = [];
     p.forEach(function (c) {
@@ -45,8 +80,9 @@
     var dueCap = Math.ceil(want * 2 / 3), sp = {};
     function add(c) { if (out.length >= want || seen[c.id]) return; out.push(c); seen[c.id] = 1; }
     for (var i = 0; i < due.length && out.length < dueCap; i++) add(due[i]);
-    for (var j = 0; j < fresh.length && out.length < want; j++) { if (sp[fresh[j].sp]) continue; add(fresh[j]); sp[fresh[j].sp] = 1; }
-    for (var k = 0; k < fresh.length && out.length < want; k++) add(fresh[k]);
+    var weighted = weightedTake(fresh, want, difficultyWeight(acc));
+    for (var j = 0; j < weighted.length && out.length < want; j++) { if (sp[weighted[j].sp]) continue; add(weighted[j]); sp[weighted[j].sp] = 1; }
+    for (var k = 0; k < weighted.length && out.length < want; k++) add(weighted[k]);
     for (var m = 0; m < due.length && out.length < want; m++) add(due[m]);
     if (out.length < want) { var rest = shuffle(p.filter(function (c) { return !seen[c.id]; })); for (var q = 0; q < rest.length && out.length < want; q++) add(rest[q]); }
     var misses = out.filter(function (c) { var s = srs[shortId(c.id)]; return s && s.w && s.d <= today; });
@@ -104,7 +140,7 @@
       return true;
     });
   }
-  function sig() { return [filters.sec, filters.status, filters.diff, filters.size, (filters.topics || []).slice().sort().join("|")].join("~"); }
+  function sig() { return [mode, filters.sec, filters.status, filters.diff, filters.size, (filters.topics || []).slice().sort().join("|")].join("~"); }
   function byId(id) { for (var i = 0; i < BANK.length; i++) if (BANK[i].id === id) return BANK[i]; return null; }
   function startSession() {
     var p = pool();
@@ -214,6 +250,13 @@
     wrap.appendChild(seg("Status", [["any", "Any"], ["new", "New"], ["wrong", "Got wrong"], ["right", "Got right"]], filters.status, function (v) {
       filters.status = v; save("koi.off.filters.v1", filters); render();
     }));
+    wrap.appendChild(seg("Selection", [["exam", "Exam"], ["adaptive", "Adaptive"]], mode, function (v) {
+      mode = v; save("koi.off.mode.v1", mode); render();
+    }));
+    wrap.appendChild(el("p", "koi-pool-detail", mode === "adaptive"
+      ? "Adaptive: cards you miss come back tomorrow, right answers come back after 3, 7, 14, 30 then 60 days, and the difficulty leans harder when you are doing well and easier when you are not."
+      : "Exam: a random draw of cards and difficulties each session, the way a real AKT paper reads. Switch to Adaptive for spaced repetition of what you miss."));
+
     wrap.appendChild(seg("Difficulty", [["any", "Any"], ["1", "Core"], ["2", "Medium"], ["3", "Hard"]], filters.diff, function (v) {
       filters.diff = v; save("koi.off.filters.v1", filters); render();
     }));
@@ -246,7 +289,7 @@
     var p = pool(), sets = histSets();
     var counts = { n: 0, r: 0, w: 0 };
     BANK.forEach(function (c) { var id = shortId(c.id); if (sets.w[id]) counts.w++; else if (sets.r[id]) counts.r++; else counts.n++; });
-    wrap.appendChild(el("p", "koi-pool", p.length.toLocaleString("en-GB") + " cards match · " + dueCount(p).toLocaleString("en-GB") + " due today, " + counts.n.toLocaleString("en-GB") + " new, " + counts.w.toLocaleString("en-GB") + " wrong, " + counts.r.toLocaleString("en-GB") + " right"));
+    wrap.appendChild(el("p", "koi-pool", p.length.toLocaleString("en-GB") + " cards match · " + (mode === "adaptive" ? dueCount(p).toLocaleString("en-GB") + " due today, " : "") + counts.n.toLocaleString("en-GB") + " new, " + counts.w.toLocaleString("en-GB") + " wrong, " + counts.r.toLocaleString("en-GB") + " right"));
 
     wrap.appendChild(resetBox());
 
