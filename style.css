@@ -812,3 +812,42 @@ body { background: #f6f1e7; }
 .koi-note-head { padding-bottom: 8px; }
 .koi-note-meta { margin: 4px 18px 10px; }
 .koi-note-scroll { border-top: 1px solid var(--koi-line); padding-top: 12px; }
+
+/* note reading: clearer heading hierarchy, and the three inline styles the notes use */
+.koi-note-sum { margin: 10px 0 6px; font-size: 15.5px; line-height: 1.6; color: var(--koi-ink); }
+.koi-note-sum p { margin: 0 0 10px; }
+.koi-note-h { margin: 26px 0 8px; font-size: 17px; font-weight: 700; letter-spacing: -.01em; line-height: 1.25; color: var(--koi-ink); }
+.koi-note-md p, .koi-note-md li { font-size: 14.5px; line-height: 1.65; }
+.koi-note-md p { margin: 0 0 12px; }
+.koi-note-md .koi-md-list { margin: 0 0 12px; padding-left: 20px; }
+.koi-note-md .koi-md-list li { margin: 0 0 6px; }
+.koi-md-hl { background: #ffe9a8; color: inherit; padding: 0 1px; margin: 0 -1px; border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.koi-md-u { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
+/* flowchart in a note: stacked boxes, a downward arrow between steps, branches indented with a rail */
+.koi-flow { display: flex; flex-direction: column; margin: 12px 0 16px; }
+.koi-flow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+.koi-flow-arrow { flex: 0 0 100%; text-align: center; color: var(--koi-teal); font-size: 13px; line-height: 1; margin: 3px 0; }
+.koi-flow-box { flex: 1 1 auto; min-width: 0; padding: 9px 12px; border: 1px solid var(--koi-line); border-radius: 10px; background: #fff; }
+.koi-flow-box p { margin: 0; font-size: 13.5px; line-height: 1.45; }
+.koi-flow-label { flex: 0 1 auto; max-width: 100%; white-space: normal; line-height: 1.3; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--koi-teal); background: #eef4f2; border-radius: 999px; padding: 3px 8px; }
+.koi-md-pre { overflow-x: auto; margin: 10px 0 14px; padding: 10px 12px; background: #f4efe2; border-radius: 10px; font: 400 12px/1.5 var(--koi-mono, ui-monospace, monospace); }
+.koi-flow-n { flex: 0 0 auto; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--koi-ink); color: #fff; font-size: 11px; font-weight: 700; }
+.koi-flow-cap { flex: 0 0 100%; margin: 2px 0 0; font-size: 11.5px; line-height: 1.4; color: var(--koi-ink-2); }
+.koi-flow-row.is-branch .koi-flow-box { background: #fdfbf6; }
+
+.koi-flow-head { flex: 0 0 100%; display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.koi-flow-head .koi-flow-cap { flex: 1 1 auto; margin: 0; }
+.koi-flow-box > .koi-flow-n { float: left; margin: 2px 8px 3px 0; }
+.koi-flow-box.is-q { background: #f7efe0; border: 1.5px dashed #c9b48a; }
+.koi-flow-box.is-q p { font-weight: 600; }
+
+/* a fork: the alternatives under one decision, hung off a single rail, no arrows between them */
+.koi-flow-fork { position: relative; display: flex; flex-direction: column; gap: 9px; margin: 0 0 2px 7px; padding: 2px 0 2px 12px; border-left: 2px solid var(--koi-line); }
+.koi-flow-fork > .koi-flow-row.is-alt::before { content: ""; position: absolute; left: -12px; top: 10px; width: 12px; height: 2px; background: var(--koi-line); }
+.koi-flow-fork > .koi-flow-row { position: relative; }
+.koi-flow-fork > .koi-flow-row .koi-flow-row { }
+/* the spine picks up again below a fork */
+.koi-flow-join { display: flex; align-items: center; gap: 7px; margin: 5px 0; }
+.koi-flow-join i { flex: 1 1 auto; height: 1px; background: var(--koi-line); }
+.koi-flow-join-a { color: var(--koi-teal); font-size: 13px; line-height: 1; }

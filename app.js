@@ -189,6 +189,14 @@
     while (i < lines.length) {
       var L = lines[i], t = L.line.trim();
       if (!t) { i++; continue; }
+      if (t.indexOf("```") === 0) {
+        var lang = t.slice(3).trim().toLowerCase(), body = [];
+        i++;
+        while (i < lines.length && lines[i].line.trim().indexOf("```") !== 0) { body.push(lines[i].line); i++; }
+        i++;                                     /* the closing fence */
+        blocks.push({ kind: lang === "flow" ? "flow" : "code", lines: body });
+        continue;
+      }
       if (t.charAt(0) === "|") {
         var rows = [], head = null;
         while (i < lines.length && lines[i].line.trim().charAt(0) === "|") {
@@ -238,7 +246,7 @@
     return blocks;
   }
   /* one run of text, wrapped so a caret inside it can be mapped back to a character offset */
-  function emitRun(parent, text, s0, markList, inline) {
+  function emitRun(parent, text, s0, markList, inline, rich) {
     var span = el("span", "koi-run");
     span.setAttribute("data-s0", String(s0));
     if (!text) { parent.appendChild(span); return span; }
@@ -248,12 +256,18 @@
       .sort(function (a, b) { return a[0] - b[0]; });
     function plain(t) {
       if (!inline) { if (t) span.appendChild(document.createTextNode(t)); return; }
-      var rest = t;
-      var re = /\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*/g, last = 0, mm;
+      var rest = t, last = 0, mm;
+      /* the notes also carry ==highlight== and ++underline++; the bank's own text does not,
+         and "++" turns up in stems as Ca++, so those two only apply to note text (rich) */
+      var re = rich
+        ? /\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*|==([^=]+)==|\+\+([^+]+)\+\+/g
+        : /\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*/g;
       while ((mm = re.exec(rest))) {
         if (mm.index > last) span.appendChild(document.createTextNode(rest.slice(last, mm.index)));
-        var tag = mm[1] || mm[2] ? "strong" : "em";
-        span.appendChild(el(tag, null, mm[1] || mm[2] || mm[3]));
+        if (mm[1] || mm[2]) span.appendChild(el("strong", null, mm[1] || mm[2]));
+        else if (mm[3]) span.appendChild(el("em", null, mm[3]));
+        else if (mm[4]) span.appendChild(el("mark", "koi-md-hl", mm[4]));
+        else if (mm[5]) span.appendChild(el("u", "koi-md-u", mm[5]));
         last = re.lastIndex;
       }
       if (last < rest.length) span.appendChild(document.createTextNode(rest.slice(last)));
@@ -269,26 +283,162 @@
     parent.appendChild(span);
     return span;
   }
-  function renderMarkdown(container, text, markList, inline) {
+  /* Flowcharts, as a fenced block in a note:
+
+       ```flow
+       Suspected ACS
+       ? ECG: ST elevation?
+         yes: STEMI -> primary PCI within 120 minutes
+         no: NSTEMI or unstable angina -> risk score, angiography within 72 hours
+       ```
+
+     One step per line. Two spaces of indent per branch level, a trailing "?" makes it a
+     decision box, and "yes: ...", "no: ..." or "if ...: ..." puts a label on the arrow. */
+  function flowInto(host, lines) {
+    var wrap = el("div", "koi-flow"), prev = null;
+    lines.forEach(function (raw) {
+      if (!raw.trim()) return;
+      var depth = Math.min(3, Math.floor((raw.match(/^ */)[0] || "").length / 2));
+      var text = raw.trim(), label = null;
+      var m = text.match(/^(yes|no|if [A-Za-z0-9 ]{1,16}):\s+(.+)$/i);
+      if (m) { label = m[1]; text = m[2]; }
+      var row = el("div", "koi-flow-row" + (depth > 0 ? " is-branch" : ""));
+      row.style.marginLeft = (depth * 16) + "px";
+      if (prev) row.appendChild(el("span", "koi-flow-arrow", "\u2193"));
+      if (label) row.appendChild(el("span", "koi-flow-label", label));
+      var box = el("div", "koi-flow-box" + (/\?$/.test(text) ? " is-q" : ""));
+      renderMarkdown(box, text, null, true, true);
+      row.appendChild(box);
+      wrap.appendChild(row);
+      prev = row;
+    });
+    host.appendChild(wrap);
+  }
+  /* A section whose heading starts with "Flowchart" is an outline rather than prose:
+     numbered steps, nested bullets for the branches. Draw it as boxes and arrows. */
+  function flowFromOutline(text) {
+    var rows = [];
+    String(text || "").split("\n").forEach(function (raw) {
+      var line = raw.replace(/\s+$/, "");
+      if (!line.trim()) return;
+      var mNum = line.match(/^(\d+)\.\s+(.*)$/);
+      var mBul = line.match(/^(\s*)[-*]\s+(.*)$/);
+      if (mNum) { rows.push({ depth: 0, n: mNum[1], text: mNum[2] }); return; }
+      if (mBul) { rows.push({ depth: 1 + Math.floor(mBul[1].length / 2), text: mBul[2] }); return; }
+      rows.push({ depth: 0, text: line.trim() });
+    });
+    return rows;
+  }
+  function splitStep(text) {
+    var t = String(text).trim(), label = null, cap = null;
+    var mb = t.match(/^\*\*(.+?)\*\*\s*[:.]?\s*(.*)$/);
+    if (mb) {
+      var head = mb[1], rest = mb[2];
+      var parts = head.split(/\s*(?:\u2192|->)\s*/);
+      if (parts.length > 1) {
+        label = parts[0].replace(/[.:]+$/, "");
+        t = parts.slice(1).join(" \u2192 ") + (rest ? ": " + rest : "");
+      } else {
+        label = head.replace(/[.:]+$/, "");
+        t = rest || head;
+      }
+    } else {
+      var idx = t.search(/\s*(?:\u2192|->)\s*/);
+      if (idx > 0) {
+        var left = t.slice(0, idx).replace(/\*\*/g, "").trim();
+        var right = t.slice(idx).replace(/^\s*(?:\u2192|->)\s*/, "").trim();
+        if (left.length <= 26) { label = left; t = right; }
+        else { cap = left; t = right; }
+      }
+    }
+    return { label: label, cap: cap, text: t.replace(/\s*(?:->)\s*/g, " \u2192 ") };
+  }
+  function renderOutlineFlow(host, text) {
+    var rows = flowFromOutline(text);
+    var root = { depth: -1, children: [] }, stack = [root];
+    rows.forEach(function (r) {
+      while (stack.length > 1 && stack[stack.length - 1].depth >= r.depth) stack.pop();
+      var node = { depth: r.depth, n: r.n, text: r.text, children: [] };
+      stack[stack.length - 1].children.push(node);
+      stack.push(node);
+    });
+    var wrap = el("div", "koi-flow");
+    function boxRow(node) {
+      var s = splitStep(node.text);
+      var row = el("div", "koi-flow-row");
+      if (s.label || s.cap) {
+        var head = el("div", "koi-flow-head");
+        if (node.n) head.appendChild(el("span", "koi-flow-n", node.n));
+        if (s.label) head.appendChild(el("span", "koi-flow-label", s.label));
+        if (s.cap) head.appendChild(el("span", "koi-flow-cap", s.cap));
+        row.appendChild(head);
+      }
+      var isQ = /\?\s*(?:==|\*\*|__)?\s*$/.test(s.text);
+      var box = el("div", "koi-flow-box" + (isQ ? " is-q" : ""));
+      if (node.n && !s.label && !s.cap) box.appendChild(el("span", "koi-flow-n", node.n));
+      renderMarkdown(box, s.text, null, true, true);
+      row.appendChild(box);
+      return row;
+    }
+    function arrow(hostEl) { hostEl.appendChild(el("span", "koi-flow-arrow", "\u2193")); }
+    /* a fork: one decision, alternatives side by side, no arrows between them */
+    function forkInto(hostEl, kids) {
+      arrow(hostEl);
+      var fork = el("div", "koi-flow-fork");
+      kids.forEach(function (k, i) { renderNode(k, fork, true, i === kids.length - 1); });
+      hostEl.appendChild(fork);
+    }
+    /* the spine picks up again below a fork: a bar gathering the alternatives, then one arrow */
+    function join(hostEl) {
+      var j = el("div", "koi-flow-join");
+      j.appendChild(el("i"));
+      j.appendChild(el("span", "koi-flow-join-a", "\u2193"));
+      j.appendChild(el("i"));
+      hostEl.appendChild(j);
+    }
+    function renderNode(node, hostEl, isAlt, isLastAlt) {
+      var row = boxRow(node);
+      if (isAlt) row.className += " is-alt" + (isLastAlt ? " is-last" : "");
+      hostEl.appendChild(row);
+      var kids = node.children;
+      if (!kids.length) return;
+      if (kids.length === 1) { arrow(hostEl); renderNode(kids[0], hostEl, isAlt, isLastAlt); return; }
+      forkInto(hostEl, kids);
+    }
+    root.children.forEach(function (node, i) {
+      var prev = root.children[i - 1];
+      if (i > 0) { if (prev && prev.children.length > 1) join(wrap); else arrow(wrap); }
+      renderNode(node, wrap, false, false);
+    });
+    host.appendChild(wrap);
+  }
+  function renderMarkdown(container, text, markList, inline, rich) {
     mdBlocks(text).forEach(function (b) {
+      if (b.kind === "flow") { flowInto(container, b.lines); return; }
+      if (b.kind === "code") {
+        var pre = el("pre", "koi-md-pre");
+        pre.textContent = b.lines.join("\n");
+        container.appendChild(pre);
+        return;
+      }
       if (b.kind === "table") {
         var tbl = el("table", "koi-md-table");
-        if (b.head) { var thead = el("thead"), htr = el("tr"); b.head.forEach(function (c) { var th = el("th"); emitRun(th, c.text, c.s0, markList, inline); htr.appendChild(th); }); thead.appendChild(htr); tbl.appendChild(thead); }
+        if (b.head) { var thead = el("thead"), htr = el("tr"); b.head.forEach(function (c) { var th = el("th"); emitRun(th, c.text, c.s0, markList, inline, rich); htr.appendChild(th); }); thead.appendChild(htr); tbl.appendChild(thead); }
         var tb = el("tbody");
-        b.rows.forEach(function (row) { var tr = el("tr"); row.forEach(function (c) { var td = el("td"); emitRun(td, c.text, c.s0, markList, inline); tr.appendChild(td); }); tb.appendChild(tr); });
+        b.rows.forEach(function (row) { var tr = el("tr"); row.forEach(function (c) { var td = el("td"); emitRun(td, c.text, c.s0, markList, inline, rich); tr.appendChild(td); }); tb.appendChild(tr); });
         tbl.appendChild(tb);
         container.appendChild(tbl);
       } else if (b.kind === "ul" || b.kind === "ol") {
         var list = el(b.kind, "koi-md-list");
-        b.items.forEach(function (it) { var li = el("li"); emitRun(li, it.text, it.s0, markList, inline); list.appendChild(li); });
+        b.items.forEach(function (it) { var li = el("li"); emitRun(li, it.text, it.s0, markList, inline, rich); list.appendChild(li); });
         container.appendChild(list);
       } else if (b.kind === "h") {
         var h = el("p", "koi-md-h");
-        emitRun(h, b.text, b.s0, markList, inline);
+        emitRun(h, b.text, b.s0, markList, inline, rich);
         container.appendChild(h);
       } else {
         var p = el("p", "koi-md-p");
-        b.lines.forEach(function (l, idx) { if (idx) p.appendChild(document.createTextNode("\n")); emitRun(p, l.line, l.s0, markList, false); });
+        b.lines.forEach(function (l, idx) { if (idx) p.appendChild(document.createTextNode("\n")); emitRun(p, l.line, l.s0, markList, inline, rich); });
         container.appendChild(p);
       }
     });
@@ -455,11 +605,16 @@
     panel.appendChild(head);
     panel.appendChild(el("p", "koi-note-meta", (n.specialty ? n.specialty + " · " : "") + "Not clinician-reviewed · sources checked " + (n.checked_date || "")));
     var body = el("div", "koi-note-scroll");
-    if (n.summary) body.appendChild(el("p", "koi-note-sum", n.summary));
+    if (n.summary) {
+      var sumBox = el("div", "koi-note-sum");
+      renderMarkdown(sumBox, n.summary, null, true, true);
+      body.appendChild(sumBox);
+    }
     (n.sections || []).forEach(function (sec) {
       body.appendChild(el("h3", "koi-note-h", sec.heading));
       var md = el("div", "koi-note-md");
-      renderMarkdown(md, sec.body_markdown || "", null, true);
+      if (/^flowchart\b/i.test(String(sec.heading || "").trim())) renderOutlineFlow(md, sec.body_markdown || "");
+      else renderMarkdown(md, sec.body_markdown || "", null, true, true);
       body.appendChild(md);
       if (sec.sources && sec.sources.length) {
         var src = el("p", "koi-note-src");
