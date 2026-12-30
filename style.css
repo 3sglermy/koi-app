@@ -746,3 +746,6 @@ body { background: #f6f1e7; }
 
 
 .koi-panel, .koi-sheet { background: #faf5ec; }
+
+/* keep the primary button inside the card on narrow screens */
+.koi-primary { box-sizing: border-box; max-width: 100%; }
