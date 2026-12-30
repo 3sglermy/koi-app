@@ -19,6 +19,46 @@
   var hist = [];
   for (var i = 0; i < 8; i++) hist = hist.concat(store("koi.off.h.v1.c" + i, []));
 
+  /* Spaced repetition, the same shape the Koi extension uses: a right answer
+     pushes the card out 3, 7, 14, 30 then 60 days; a miss brings it back tomorrow. */
+  var GAPS = [3, 7, 14, 30, 60], MISS_GAP = 1;
+  var srs = store("koi.off.srs.v1", {});
+  function saveSrs() { save("koi.off.srs.v1", srs); }
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a;
+  }
+  /* What to ask: mostly cards that are due, misses before the merely overdue,
+     the rest new cards, then fill. The order is shuffled every session. */
+  function selectSession(p, n) {
+    var want = Math.min(n, p.length), out = [], seen = {}, today = DAY;
+    var due = [], fresh = [];
+    p.forEach(function (c) {
+      var s = srs[shortId(c.id)];
+      if (!s) fresh.push(c); else if (s.d <= today) due.push(c);
+    });
+    due.sort(function (a, b) {
+      var A = srs[shortId(a.id)], B = srs[shortId(b.id)];
+      return (!!B.w - !!A.w) || (A.d - B.d);
+    });
+    shuffle(fresh);
+    var dueCap = Math.ceil(want * 2 / 3), sp = {};
+    function add(c) { if (out.length >= want || seen[c.id]) return; out.push(c); seen[c.id] = 1; }
+    for (var i = 0; i < due.length && out.length < dueCap; i++) add(due[i]);
+    for (var j = 0; j < fresh.length && out.length < want; j++) { if (sp[fresh[j].sp]) continue; add(fresh[j]); sp[fresh[j].sp] = 1; }
+    for (var k = 0; k < fresh.length && out.length < want; k++) add(fresh[k]);
+    for (var m = 0; m < due.length && out.length < want; m++) add(due[m]);
+    if (out.length < want) { var rest = shuffle(p.filter(function (c) { return !seen[c.id]; })); for (var q = 0; q < rest.length && out.length < want; q++) add(rest[q]); }
+    var misses = out.filter(function (c) { var s = srs[shortId(c.id)]; return s && s.w && s.d <= today; });
+    var others = shuffle(out.filter(function (c) { return misses.indexOf(c) < 0; }));
+    return shuffle(misses).concat(others);
+  }
+  function dueCount(p) {
+    var n = 0;
+    for (var i = 0; i < p.length; i++) { var s = srs[shortId(p[i].id)]; if (s && s.d <= DAY) n++; }
+    return n;
+  }
+
   function histSets() {
     var w = {}, r = {};
     hist.forEach(function (rec) { var id = rec.slice(1); if (rec[0] === "r") { r[id] = 1; delete w[id]; } else { w[id] = 1; delete r[id]; } });
@@ -68,7 +108,7 @@
   function byId(id) { for (var i = 0; i < BANK.length; i++) if (BANK[i].id === id) return BANK[i]; return null; }
   function startSession() {
     var p = pool();
-    var list = pick(p, filters.size, hash(sig()) ^ (DAY * 2654435761));
+    var list = selectSession(p, filters.size);
     state.cards = list;
     state.day = { sig: sig(), day: DAY, ids: list.map(function (c) { return c.id; }) };
     state.at = 0;
@@ -83,7 +123,7 @@
       if (found.length === state.day.ids.length) { state.cards = found; return; }
     }
     var p = pool();
-    state.cards = p.length ? pick(p, filters.size, hash(sig()) ^ (DAY * 2654435761)) : [];
+    state.cards = p.length ? selectSession(p, filters.size) : [];
     state.day = { sig: sig(), day: DAY, ids: state.cards.map(function (c) { return c.id; }) };
     save("koi.off.day.v1", state.day);
   }
@@ -113,6 +153,7 @@
     state.picked = {}; save("koi.off.picked.v1", state.picked);
     marks = {}; save("koi.off.marks.v1", marks);
     hist = []; for (var c = 0; c < 8; c++) save("koi.off.h.v1.c" + c, []);
+    srs = {}; saveSrs();
     state.day = { sig: "", day: DAY, ids: [] }; save("koi.off.day.v1", state.day);
     state.cards = []; state.at = 0;
     resetStep = 0; render();
@@ -205,7 +246,7 @@
     var p = pool(), sets = histSets();
     var counts = { n: 0, r: 0, w: 0 };
     BANK.forEach(function (c) { var id = shortId(c.id); if (sets.w[id]) counts.w++; else if (sets.r[id]) counts.r++; else counts.n++; });
-    wrap.appendChild(el("p", "koi-pool", p.length.toLocaleString("en-GB") + " cards match · " + counts.n.toLocaleString("en-GB") + " new, " + counts.w.toLocaleString("en-GB") + " wrong, " + counts.r.toLocaleString("en-GB") + " right"));
+    wrap.appendChild(el("p", "koi-pool", p.length.toLocaleString("en-GB") + " cards match · " + dueCount(p).toLocaleString("en-GB") + " due today, " + counts.n.toLocaleString("en-GB") + " new, " + counts.w.toLocaleString("en-GB") + " wrong, " + counts.r.toLocaleString("en-GB") + " right"));
 
     wrap.appendChild(resetBox());
 
@@ -370,6 +411,12 @@
     state.picked[card.id] = index;
     save("koi.off.picked.v1", state.picked);
     pushHist(shortId(card.id), index === 0);
+    var sid = shortId(card.id), ok = index === 0, cur = srs[sid] || { b: -1, n: 0, r: 0 };
+    cur.n++; if (ok) cur.r++;
+    cur.w = ok ? 0 : 1;
+    cur.b = ok ? Math.min(GAPS.length - 1, cur.b + 1) : -1;
+    cur.d = DAY + (ok ? GAPS[cur.b] : MISS_GAP);
+    srs[sid] = cur; saveSrs();
     render();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     window.scrollTo(0, keepY);
