@@ -460,7 +460,7 @@
     head.appendChild(el("span", "koi-count", (state.at + 1) + " / " + state.cards.length));
     art.appendChild(head);
 
-    var q = el("p", "koi-q");
+    var q = el("div", "koi-q");
     q.appendChild(stemHTML(card));
     attachHighlighter(q, card);
     art.appendChild(q);
