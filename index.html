@@ -226,15 +226,46 @@ var KoiZip = (function () {
   }
 
   /* Returns a Promise of the JSON text held in the zip (or in a plain .json file). */
-  function readBankFile(buf) {
-    var head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
-    var isZip = head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
-    if (!isZip) {
-      return Promise.resolve(new TextDecoder().decode(new Uint8Array(buf)));
+  function preview(u8, n) {
+    var s = '', i;
+    for (i = 0; i < Math.min(n, u8.length); i++) {
+      var c = u8[i];
+      s += (c >= 32 && c < 127) ? String.fromCharCode(c) : (c === 10 || c === 13 ? ' ' : '\u00b7');
     }
+    return s;
+  }
+
+  function locate(buf) {
+    var u8 = new Uint8Array(buf), n = Math.min(u8.length, 65536), i;
+    for (i = 0; i + 4 <= n; i++) {
+      if (u8[i] === 0x50 && u8[i + 1] === 0x4b && u8[i + 2] === 0x03 && u8[i + 3] === 0x04) return { kind: 'zip', at: i };
+    }
+    var lim = Math.min(u8.length, 4096);
+    for (i = 0; i < lim; i++) {
+      if (u8[i] === 0x7b) return { kind: 'json', at: i };
+    }
+    if (u8[0] === 0x1f && u8[1] === 0x8b) return { kind: 'gzip', at: 0 };
+    return { kind: 'unknown', at: 0 };
+  }
+
+  function readBankFile(buf, info) {
+    var u8 = new Uint8Array(buf);
+    var label = info && info.name ? '"' + info.name + '"' : 'that file';
+    var size = info && info.size ? ' (' + (Math.round(info.size / 104857.6) / 10) + ' MB)' : '';
+    var where = locate(buf);
+    if (where.kind === 'unknown') {
+      return Promise.reject(new Error('Could not read ' + label + size + '. It starts with: "' + preview(u8, 90) + '". That is not the bank file.'));
+    }
+    if (where.kind === 'gzip') {
+      return inflateGzip(u8).then(function (out) { return new TextDecoder().decode(out); });
+    }
+    if (where.kind === 'json') {
+      return Promise.resolve(new TextDecoder().decode(u8.subarray(where.at)));
+    }
+    var body = where.at ? buf.slice(where.at) : buf;
     var entry;
-    try { entry = findEntry(buf, 'koi-bank.json'); }
-    catch (e) { try { entry = findEntry(buf, null); } catch (e2) { return Promise.reject(e); } }
+    try { entry = findEntry(body, 'koi-bank.json'); }
+    catch (e) { try { entry = findEntry(body, null); } catch (e2) { return Promise.reject(e); } }
     var bytes = entry.bytes;
     var done;
     if (entry.method === 0) {
@@ -257,7 +288,16 @@ var KoiZip = (function () {
     });
   }
 
-  return { readBankFile: readBankFile, inflateRaw: inflateRaw, findEntry: findEntry, crc32: crc32 };
+  function inflateGzip(bytes) {
+    if (typeof DecompressionStream !== 'undefined') {
+      try {
+        return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+      } catch (e) {}
+    }
+    return Promise.reject(new Error('That is a gzip file, which this browser cannot open here.'));
+  }
+
+  return { readBankFile: readBankFile, inflateRaw: inflateRaw, findEntry: findEntry, crc32: crc32, locate: locate };
 })();
 
 
@@ -314,9 +354,10 @@ var KoiZip = (function () {
       fr.onload = function () {
         Promise.resolve().then(function () {
           status.textContent = 'Unpacking…';
-          return KoiZip.readBankFile(fr.result);
+          return KoiZip.readBankFile(fr.result, { name: f.name, size: f.size });
         }).then(function (text) {
-          var b = JSON.parse(text);
+          var b;
+          try { b = JSON.parse(text); } catch (pe) { throw new Error('That file opened, but its text is not the bank data.'); }
           if (!b || !b.bank || !b.images) throw new Error('That file is not a Koi bank bundle.');
           status.textContent = 'Saving on this device…';
           return put('bank', b);
