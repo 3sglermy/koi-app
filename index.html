@@ -8,7 +8,7 @@
 <title>Quesmed, offline</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=1552">
 </head>
 <body>
 <div class="koi-wrap koi">
@@ -340,7 +340,7 @@ var KoiZip = (function () {
     holder.id = 'koi-bank'; holder.type = 'text/plain'; holder.textContent = b.bank;
     document.body.appendChild(holder);
     var s = document.createElement('script');
-    s.src = './app.js';
+    s.src = './app.js?v=1552';
     s.onload = function () { document.dispatchEvent(new Event('DOMContentLoaded')); };
     document.body.appendChild(s);
   }
@@ -379,7 +379,7 @@ var KoiZip = (function () {
     if (b && b.bank) { boot(b); } else { showImport(); }
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-30T1545';
+  var BUILD = '2026-12-30T1552';
   function checkBuild() {
     fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
       if (v && v.build && v.build !== BUILD) location.replace('./?v=' + encodeURIComponent(v.build));
