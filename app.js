@@ -129,7 +129,9 @@
   }
   function pool() {
     var sets = histSets(), topics = {}; (filters.topics || []).forEach(function (t) { topics[t] = 1; });
+    var cond = filters.cond && noteBySlug(filters.cond) ? filters.cond : null;
     return BANK.filter(function (c) {
+      if (cond) { var cn = noteForCard(c); if (!cn || cn.slug !== cond) return false; }
       if (filters.sec !== "any" && (c.sec || "clinical") !== filters.sec) return false;
       if (Object.keys(topics).length && !topics[c.sp]) return false;
       if (filters.diff !== "any" && String(c.d || "") !== filters.diff) return false;
@@ -614,90 +616,663 @@
     });
     inp.click();
   }
+  /* ── knowledge library ───────────────────────────────────────────────────
+     The notes are our own writing in a private file the reader imports; this
+     is the reading side of them. A searchable index, a note that folds away
+     by section, and the join to the questions in the bank that ask about it. */
+  var LIB = store("koi.off.lib.v1", { q: "", spec: "", open: {}, size: 2, openAll: false });
+  var REDUCE = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  var cardNoteCache = null, libHay = null, libSpecs = null;
+  function libSave() { save("koi.off.lib.v1", LIB); }
+
+  /* Which note a card belongs to, worked out once for the whole bank: the same
+     rule the reader already uses after an answer, narrowed to the candidates
+     whose first word appears in the stem so 1,700 cards stay quick. */
+  function buildCardNoteCache() {
+    if (cardNoteCache) return cardNoteCache;
+    if (!noteIdx) buildNoteIndex();
+    var byFirst = {};
+    noteIdx.forEach(function (e) {
+      var first = e.key.split(" ")[1];
+      if (!first) return;
+      (byFirst[first] = byFirst[first] || []).push(e);
+    });
+    cardNoteCache = {};
+    BANK.forEach(function (c) { cardNoteCache[c.id] = matchNote(c, byFirst); });
+    return cardNoteCache;
+  }
+  function matchNote(card, byFirst) {
+    if (!NOTES.length || !card || !card.q) return null;
+    var stem = " " + normText(card.q) + " ";
+    var ql = " " + normText(questionLine(card.q)) + " ";
+    var ans = " " + normText(card.o && card.o[0] ? card.o[0] : "") + " ";
+    var exp = " " + normText((card.ox || []).join(" ")) + " ";
+    var words = (stem + exp).split(" "), seen = {}, cand = [], w, j;
+    for (w = 0; w < words.length; w++) {
+      var k = words[w];
+      if (!k || seen[k]) continue;
+      seen[k] = 1;
+      var list = byFirst[k];
+      if (list) for (j = 0; j < list.length; j++) cand.push(list[j]);
+    }
+    cand.sort(function (a, b) { return b.len - a.len; });
+    var weak = null;
+    for (var i = 0; i < cand.length; i++) {
+      var e = cand[i];
+      var inStem = stem.indexOf(e.key) >= 0, inExp = exp.indexOf(e.key) >= 0;
+      if (!inStem && !inExp) continue;
+      var n = noteBySlug(e.slug);
+      var topics = NOTE_TOPICS[n.specialty] || [n.specialty];
+      var topicOk = topics.indexOf(card.sp) >= 0;
+      /* the condition named in the question line or the right answer is the subject,
+         but a two or three letter alias ("MI", "AF", "PE") is too loose to claim a
+         card on its own: it has to agree with the card's own topic as well */
+      var shortKey = e.key.trim().length <= 3;
+      if (inStem && (ql.indexOf(e.key) >= 0 || ans.indexOf(e.key) >= 0) && (!shortKey || topicOk)) return n;
+      /* named in the stem with the card's own topic agreeing */
+      if (inStem && topicOk) return n;
+      /* only in the explanations, with the topic agreeing: a fallback, not a claim */
+      if (inExp && topicOk && !weak) weak = n;
+    }
+    return weak;
+  }
+  function noteForCard(card) {
+    if (!card) return null;
+    if (cardNoteCache) return cardNoteCache[card.id] || null;
+    return noteFor(card);
+  }
+  function cardsForNote(slug) {
+    var map = buildCardNoteCache(), out = [];
+    BANK.forEach(function (c) { var n = map[c.id]; if (n && n.slug === slug) out.push(c); });
+    return out;
+  }
+  function cardState(id, sets) {
+    var s = sets || histSets(), sid = shortId(id);
+    return s.w[sid] ? "wrong" : s.r[sid] ? "right" : "new";
+  }
+  function libNotes() {
+    return NOTES.slice().sort(function (a, b) {
+      var sa = a.specialty || "Other", sb = b.specialty || "Other";
+      return sa === sb ? a.condition.localeCompare(b.condition) : sa.localeCompare(sb);
+    });
+  }
+  var libBody = null, libHit = {};
+  function libSearchIndex() {
+    if (libHay) return libHay;
+    libHay = {};
+    NOTES.forEach(function (n) {
+      var bits = [n.condition, n.specialty || ""].concat(n.aliases || []);
+      (n.sections || []).forEach(function (s) { bits.push(s.heading || ""); });
+      libHay[n.slug] = " " + normText(bits.join(" ")) + " ";
+    });
+    return libHay;
+  }
+  function libBodyIndex() {
+    if (libBody) return libBody;
+    libBody = {};
+    NOTES.forEach(function (n) {
+      libBody[n.slug] = (n.sections || []).map(function (s) { return " " + normText(s.body_markdown || "") + " "; });
+    });
+    return libBody;
+  }
+  /* a word start in the name, alias, specialty or a heading first, then the text */
+  function libFind(n, nq) {
+    libSearchIndex();
+    if (libHay[n.slug].indexOf(" " + nq) >= 0) { libHit[n.slug] = null; return true; }
+    var bodies = libBodyIndex()[n.slug] || [], secs = n.sections || [];
+    for (var i = 0; i < bodies.length; i++) {
+      if (bodies[i].indexOf(" " + nq) >= 0) {
+        libHit[n.slug] = (secs[i] && secs[i].heading) || "";
+        return true;
+      }
+    }
+    return false;
+  }
+  function libPreview(text) {
+    var t = String(text || "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/^#{1,6}\s*/gm, "")
+      .replace(/^\s*[-*+]\s+/gm, "")
+      .replace(/^\s*\d+[.)]\s+/gm, "")
+      .replace(/[|>*_`~]/g, " ")
+      .replace(/==|\+\+/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (t.length <= 110) return t;
+    var cut = t.slice(0, 110);
+    return cut.slice(0, Math.max(40, cut.lastIndexOf(" "))) + "…";
+  }
+  function libMatch(text, q) {
+    var frag = document.createDocumentFragment();
+    var needle = String(q || "").toLowerCase(), hay = String(text || "").toLowerCase();
+    var at = needle ? hay.indexOf(needle) : -1;
+    if (at < 0) { frag.appendChild(document.createTextNode(text)); return frag; }
+    frag.appendChild(document.createTextNode(text.slice(0, at)));
+    frag.appendChild(el("mark", "koi-lib-mark", text.slice(at, at + needle.length)));
+    frag.appendChild(document.createTextNode(text.slice(at + needle.length)));
+    return frag;
+  }
+  function libSizeClass() { return "koi-lib-size-" + (LIB.size || 2); }
+  function setLibSize(n, panel) {
+    LIB.size = Math.max(1, Math.min(3, n)); libSave();
+    var hosts = panel ? [panel] : Array.prototype.slice.call(document.querySelectorAll(".koi-lib-host"));
+    hosts.forEach(function (h) {
+      h.classList.remove("koi-lib-size-1", "koi-lib-size-2", "koi-lib-size-3");
+      h.classList.add(libSizeClass());
+    });
+    document.querySelectorAll(".koi-lib-sizebtn").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(Number(b.getAttribute("data-size")) === LIB.size));
+    });
+  }
+  function libSizeButtons(host) {
+    var row = el("div", "koi-lib-sizer");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Text size");
+    [["1", "A", "Smaller text"], ["2", "A", "Standard text"], ["3", "A", "Larger text"]].forEach(function (o, i) {
+      var b = el("button", "koi-lib-sizebtn koi-lib-sizebtn-" + (i + 1), o[1]);
+      b.type = "button";
+      b.setAttribute("data-size", o[0]);
+      b.setAttribute("aria-pressed", String(Number(o[0]) === LIB.size));
+      b.setAttribute("aria-label", o[2]);
+      b.title = o[2];
+      b.addEventListener("click", function () { setLibSize(Number(o[0]), host); });
+      row.appendChild(b);
+    });
+    return row;
+  }
+  function trapFocus(panel, onClose) {
+    function onKey(e) {
+      if (e.key === "Escape") { e.preventDefault(); onClose(); return; }
+      if (e.key !== "Tab") return;
+      var f = panel.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), summary, textarea, [tabindex]:not([tabindex="-1"])');
+      var list = Array.prototype.filter.call(f, function (n) { return n.offsetParent !== null || n === document.activeElement; });
+      if (!list.length) return;
+      var first = list[0], last = list[list.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+    document.addEventListener("keydown", onKey);
+    return function () { document.removeEventListener("keydown", onKey); };
+  }
+  function announce(msg) {
+    var live = document.getElementById("koi-live");
+    if (live) live.textContent = msg;
+  }
+  function focusKey(key) {
+    var n = document.querySelector('[data-fk="' + key + '"]');
+    if (n && n.focus) n.focus();
+    else { var m = document.getElementById("koi-main"); if (m) m.focus(); }
+  }
+
+  /* ── the library: search, then collapsible specialty groups ───────────── */
+  var libQCount = {}, libQDone = {};
+  function buildLibCounts() {
+    var map = buildCardNoteCache(), sets = histSets();
+    libQCount = {}; libQDone = {};
+    BANK.forEach(function (c) {
+      var n = map[c.id];
+      if (!n) return;
+      libQCount[n.slug] = (libQCount[n.slug] || 0) + 1;
+      if (cardState(c.id, sets) !== "new") libQDone[n.slug] = (libQDone[n.slug] || 0) + 1;
+    });
+  }
+  function renderLibrary(root) {
+    document.body.classList.add("koi-wide");
+    buildLibCounts();
+    var wrap = el("section", "koi-lib koi-lib-host " + libSizeClass());
+
+    var top = el("div", "koi-lib-top");
+    var back = el("button", "koi-lib-back", "← Back");
+    back.type = "button";
+    back.addEventListener("click", function () {
+      view = LIB.back || "settings"; save("koi.off.view.v1", view); render();
+    });
+    var titles = el("div", "koi-lib-titles");
+    titles.appendChild(el("p", "koi-lib-kicker", "Koi · Library"));
+    var h = el("h1", "koi-lib-title", "Every condition, with its questions.");
+    titles.appendChild(h);
+    var lmeta = el("p", "koi-lib-meta");
+    lmeta.appendChild(document.createTextNode(NOTES.length + " conditions"));
+    lmeta.appendChild(el("span", "koi-lib-meta-extra", " · " + libSectionCount().toLocaleString("en-GB") + " sections"));
+    lmeta.appendChild(document.createTextNode(" · our own writing, not clinician-reviewed"));
+    titles.appendChild(lmeta);
+    top.appendChild(back);
+    top.appendChild(titles);
+    top.appendChild(libSizeButtons(wrap));
+    wrap.appendChild(top);
+
+    var body = el("div", "koi-lib-body");
+    var side = el("aside", "koi-lib-side");
+
+    var searchWrap = el("div", "koi-lib-searchwrap");
+    var lab = el("label", "koi-sr", "Search the library");
+    lab.setAttribute("for", "koi-lib-q");
+    var input = document.createElement("input");
+    input.id = "koi-lib-q"; input.type = "search"; input.className = "koi-lib-search";
+    input.placeholder = "Search conditions, aliases, words";
+    input.setAttribute("autocomplete", "off");
+    input.value = LIB.q;
+    searchWrap.appendChild(lab);
+    searchWrap.appendChild(input);
+    var clear = el("button", "koi-lib-clear", "Clear");
+    clear.type = "button";
+    searchWrap.appendChild(clear);
+    top.appendChild(searchWrap);
+
+    var specs = {}, order = [];
+    NOTES.forEach(function (n) {
+      var g = n.specialty || "Other";
+      if (!specs[g]) { specs[g] = 0; order.push(g); }
+      specs[g]++;
+    });
+    order.sort();
+    var nav = el("nav", "koi-lib-specs");
+    nav.setAttribute("aria-label", "Specialties");
+    var allBtn = el("button", "koi-spec" + (!LIB.spec ? " is-on" : ""));
+    allBtn.type = "button";
+    allBtn.appendChild(el("span", null, "All conditions"));
+    allBtn.appendChild(el("em", null, String(NOTES.length)));
+    allBtn.setAttribute("aria-pressed", String(!LIB.spec));
+    allBtn.addEventListener("click", function () { LIB.spec = ""; libSave(); paint(); });
+    nav.appendChild(allBtn);
+    order.forEach(function (g) {
+      var b = el("button", "koi-spec" + (LIB.spec === g ? " is-on" : ""));
+      b.type = "button";
+      b.appendChild(el("span", null, g));
+      b.appendChild(el("em", null, String(specs[g])));
+      b.setAttribute("aria-pressed", String(LIB.spec === g));
+      b.addEventListener("click", function () { LIB.spec = g; libSave(); paint(); });
+      nav.appendChild(b);
+    });
+    side.appendChild(nav);
+    side.appendChild(el("p", "koi-lib-sidefoot", "Notes stay on this device. A separate private file, never in the public app."));
+    body.appendChild(side);
+
+    var main = el("div", "koi-lib-main");
+    var head = el("div", "koi-lib-mainhead");
+    var headTitle = el("h2", "koi-lib-mainh", "");
+    var headMeta = el("p", "koi-lib-mainm", "");
+    headMeta.setAttribute("role", "status");
+    headMeta.setAttribute("aria-live", "polite");
+    head.appendChild(headTitle);
+    head.appendChild(headMeta);
+    main.appendChild(head);
+    var listBox = el("div", "koi-lib-list");
+    main.appendChild(listBox);
+    body.appendChild(main);
+    wrap.appendChild(body);
+    root.appendChild(wrap);
+
+    function matches(n, q) {
+      if (!q) return true;
+      var nq = normText(q);
+      if (!nq) return true;
+      return libFind(n, nq);
+    }
+    function row(n, q, sets) {
+      var b = el("button", "koi-lrow");
+      b.type = "button";
+      b.setAttribute("data-fk", "lib-row-" + n.slug);
+      var inner = el("span", "koi-lrow-main");
+      var name = el("span", "koi-lrow-name");
+      name.appendChild(libMatch(n.condition, q));
+      inner.appendChild(name);
+      var bits = [];
+      if (q && libHit[n.slug] && normText(n.condition).indexOf(normText(q)) < 0) bits.push("in " + libHit[n.slug]);
+      bits.push((n.sections || []).length + " sections");
+      var qn = libQCount[n.slug] || 0, done = libQDone[n.slug] || 0;
+      if (qn) bits.push(qn + (qn === 1 ? " question" : " questions") + (done ? " · " + done + " done" : ""));
+      inner.appendChild(el("span", "koi-lrow-meta", bits.join(" · ")));
+      b.appendChild(inner);
+      var pct = qn ? Math.round((done / qn) * 100) : 0;
+      var prog = el("span", "koi-lrow-prog");
+      prog.setAttribute("aria-hidden", "true");
+      prog.style.setProperty("--p", pct + "%");
+      prog.appendChild(el("span", null, pct + "%"));
+      b.appendChild(prog);
+      var go = el("span", "koi-lrow-go", "→");
+      go.setAttribute("aria-hidden", "true");
+      b.appendChild(go);
+      b.addEventListener("click", function () { openNote(n.slug, "lib-row-" + n.slug); });
+      return b;
+    }
+    function paint() {
+      listBox.replaceChildren();
+      var q = LIB.q.trim(), sets = histSets(), shown = 0, qTotal = 0;
+      var notes = libNotes();
+      headTitle.textContent = LIB.spec || (q ? "Search results" : "All conditions");
+      if (q || LIB.spec) {
+        var hits = [];
+        notes.forEach(function (n) {
+          if (LIB.spec && (n.specialty || "Other") !== LIB.spec) return;
+          if (!matches(n, q)) return;
+          hits.push({ n: n, inText: !!(q && libHit[n.slug]) });
+        });
+        hits.sort(function (a, b) { return (a.inText === b.inText) ? 0 : a.inText ? 1 : -1; });
+        hits.forEach(function (x) { shown++; qTotal += libQCount[x.n.slug] || 0; listBox.appendChild(row(x.n, q, sets)); });
+        if (!shown) {
+          listBox.appendChild(el("p", "koi-lib-empty", q
+            ? "Nothing matches “" + q + "”. Try a shorter word, or an alias such as STEMI."
+            : "Nothing here yet."));
+        }
+        headMeta.textContent = shown + (shown === 1 ? " condition" : " conditions") +
+          (qTotal ? " · " + qTotal + " questions" : "") + (q ? " matching “" + q + "”" : "");
+        return;
+      }
+      /* all conditions, one specialty at a time */
+      notes.forEach(function (n) {
+        shown++;
+        qTotal += libQCount[n.slug] || 0;
+        listBox.appendChild(row(n, "", sets));
+      });
+      headMeta.textContent = shown + " conditions" + (qTotal ? " · " + qTotal + " questions" : "");
+    }
+
+    input.addEventListener("input", function () { LIB.q = input.value; libSave(); paint(); });
+    clear.addEventListener("click", function () { LIB.q = ""; input.value = ""; paint(); input.focus(); });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && input.value) { e.stopPropagation(); LIB.q = ""; input.value = ""; paint(); }
+    });
+    if (state.unkey) { state.unkey(); state.unkey = null; }
+    var onKey = function (e) {
+      if (e.key !== "/" || e.target === input) return;
+      if (/input|textarea|select/i.test(document.activeElement.tagName)) return;
+      if (!document.body.contains(input)) { state.unkey(); state.unkey = null; return; }
+      e.preventDefault(); input.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    state.unkey = function () { document.removeEventListener("keydown", onKey); };
+    paint();
+    if (LIB.focusSearch) { LIB.focusSearch = false; input.focus(); }
+    announce("Library, " + NOTES.length + " conditions");
+  }
+
+  function libSectionCount() {
+    var n = 0;
+    NOTES.forEach(function (x) { n += (x.sections || []).length; });
+    return n;
+  }
+
+  function openNote(slug, fromKey) {
+    state.note = slug;
+    state.noteFocus = fromKey || null;
+    render();
+  }
+
+  /* ── one note: an editorial page, folding sections, and its questions ─── */
   function renderNote(root, slug) {
     var n = noteBySlug(slug);
     if (!n) return;
-    var ov = el("div", "koi-note-ov"), panel = el("section", "koi-note-panel");
+    document.body.classList.add("koi-wide");
+    var ov = el("div", "koi-note-ov");
+    var panel = el("section", "koi-note-panel koi-lib-host " + libSizeClass());
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", n.condition);
-    var head = el("div", "koi-note-head");
-    head.appendChild(el("h2", "koi-note-title", n.condition));
-    var x = el("button", "koi-note-x", "Close");
-    x.type = "button";
-    x.addEventListener("click", function () { state.note = null; render(); });
-    head.appendChild(x);
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-labelledby", "koi-note-title");
+    panel.tabIndex = -1;
+
+    var order = libNotes(), at = -1;
+    order.forEach(function (o, i) { if (o.slug === slug) at = i; });
+
+    var head = el("header", "koi-note-head");
+    var bar = el("div", "koi-note-bar");
+    var back = el("button", "koi-lib-back", "← Library");
+    back.type = "button";
+    back.addEventListener("click", function () { state.note = null; view = "library"; save("koi.off.view.v1", view); render(); });
+    var closeBtn = el("button", "koi-note-x", "Close");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("aria-label", "Close this note");
+    bar.appendChild(back);
+    bar.appendChild(el("span", "koi-note-count", (at + 1) + " of " + order.length));
+    bar.appendChild(closeBtn);
+    head.appendChild(bar);
+
+    var kicker = el("p", "koi-note-kicker", n.specialty || "Condition");
+    head.appendChild(kicker);
+    var title = el("h2", "koi-note-title", n.condition);
+    title.id = "koi-note-title";
+    head.appendChild(title);
+    var nmeta = el("p", "koi-note-meta");
+    nmeta.appendChild(document.createTextNode((n.sections || []).length + " sections"));
+    if (n.checked_date) nmeta.appendChild(el("span", "koi-note-date", " · sources checked " + n.checked_date));
+    nmeta.appendChild(el("span", "koi-note-badge", "not clinician-reviewed"));
+    head.appendChild(nmeta);
+
+    var cards = cardsForNote(slug), sets = histSets();
+    var right = 0, wrong = 0;
+    cards.forEach(function (c) { var s = cardState(c.id, sets); if (s === "right") right++; else if (s === "wrong") wrong++; });
+
+    var acts = el("div", "koi-note-acts");
+    if (cards.length) {
+      var go = el("button", "koi-note-practise", "Practise " + (cards.length === 1 ? "the question" : cards.length + " questions"));
+      go.type = "button";
+      go.addEventListener("click", function () { practiseNote(slug); });
+      acts.appendChild(go);
+      acts.appendChild(el("p", "koi-note-actsmeta", right + " right · " + wrong + " wrong" + (right + wrong === 0 ? " so far" : "")));
+    } else {
+      acts.appendChild(el("p", "koi-note-actsmeta", "No question in the bank maps to this condition yet."));
+    }
+    var spacer = el("span", "koi-note-actsgap");
+    acts.appendChild(spacer);
+    var expand = el("button", "koi-lib-tool", "Expand all");
+    expand.type = "button";
+    expand.setAttribute("aria-pressed", "false");
+    acts.appendChild(expand);
+    acts.appendChild(libSizeButtons(panel));
+    head.appendChild(acts);
+
+    var prog = el("div", "koi-note-progress");
+    prog.setAttribute("aria-hidden", "true");
+    var progFill = el("i");
+    prog.appendChild(progFill);
+    head.appendChild(prog);
     panel.appendChild(head);
-    panel.appendChild(el("p", "koi-note-meta", (n.specialty ? n.specialty + " · " : "") + "Not clinician-reviewed · sources checked " + (n.checked_date || "")));
+
+    var cols = el("div", "koi-note-cols");
     var body = el("div", "koi-note-scroll");
+    cols.appendChild(body);
+
     if (n.summary) {
       var sumBox = el("div", "koi-note-sum");
       renderMarkdown(sumBox, n.summary, null, true, true);
       body.appendChild(sumBox);
     }
-    (n.sections || []).forEach(function (sec) {
-      body.appendChild(el("h3", "koi-note-h", sec.heading));
-      var md = el("div", "koi-note-md");
-      if (/^flowchart\b/i.test(String(sec.heading || "").trim())) renderOutlineFlow(md, sec.body_markdown || "");
-      else renderMarkdown(md, sec.body_markdown || "", null, true, true);
-      body.appendChild(md);
+
+    var secs = n.sections || [];
+    var toc = el("nav", "koi-lib-toc");
+    toc.setAttribute("aria-label", "Sections in this note");
+    secs.forEach(function (s, i) {
+      var b = el("button", "koi-lib-tocbtn", s.heading);
+      b.type = "button";
+      b.addEventListener("click", function () { jumpTo(i, true); });
+      toc.appendChild(b);
+    });
+    if (secs.length > 1) body.appendChild(toc);
+
+    if (cards.length) {
+      var det = document.createElement("details");
+      det.className = "koi-note-qlist";
+      det.open = true;
+      var dsum = document.createElement("summary");
+      dsum.appendChild(el("span", null, "Questions on this condition"));
+      dsum.appendChild(el("em", null, String(cards.length)));
+      det.appendChild(dsum);
+      var dl = el("div", "koi-note-qrows");
+      cards.forEach(function (c) {
+        var row = el("button", "koi-lib-qrow");
+        row.type = "button";
+        var first = String(c.q || "").split("\n").filter(function (l) { return l.trim(); })[0] || "";
+        row.appendChild(el("span", "koi-lib-qtext", first.length > 100 ? first.slice(0, 100) + "…" : first));
+        var st = cardState(c.id, sets);
+        row.appendChild(el("span", "koi-lib-qst is-" + st, st === "right" ? "right" : st === "wrong" ? "wrong" : "new"));
+        row.addEventListener("click", function () { openCard(c); });
+        dl.appendChild(row);
+      });
+      det.appendChild(dl);
+      body.appendChild(det);
+    }
+
+    var secEls = [];
+    var ol = el("div", "koi-secs");
+    secs.forEach(function (sec, i) {
+      var d = document.createElement("details");
+      d.className = "koi-lib-sec";
+      d.id = "koi-sec-" + i;
+      var sum = document.createElement("summary");
+      sum.className = "koi-lib-secsum";
+      sum.appendChild(el("span", "koi-lib-secn", String(i + 1)));
+      var tt = el("span", "koi-lib-sect", sec.heading);
+      sum.appendChild(tt);
+      sum.appendChild(el("span", "koi-lib-secp", libPreview(sec.body_markdown)));
+      d.appendChild(sum);
+      var inner = el("div", "koi-lib-secbody");
+      if (/^flowchart\b/i.test(String(sec.heading || "").trim())) renderOutlineFlow(inner, sec.body_markdown || "");
+      else renderMarkdown(inner, sec.body_markdown || "", null, true, true);
       if (sec.sources && sec.sources.length) {
-        var src = el("p", "koi-note-src");
-        src.appendChild(document.createTextNode("Source: "));
-        sec.sources.forEach(function (s, i) {
-          if (i) src.appendChild(document.createTextNode(" · "));
+        var sd = document.createElement("details");
+        sd.className = "koi-lib-srcs";
+        var ss = document.createElement("summary");
+        ss.textContent = sec.sources.length === 1 ? "Source" : "Sources (" + sec.sources.length + ")";
+        sd.appendChild(ss);
+        var sl = el("ul", "koi-lib-srclist");
+        sec.sources.forEach(function (s) {
+          var li = document.createElement("li");
           var a = el("a", null, s.title);
           a.href = s.url; a.target = "_blank"; a.rel = "noopener noreferrer";
-          src.appendChild(a);
+          li.appendChild(a);
+          sl.appendChild(li);
         });
-        body.appendChild(src);
+        sd.appendChild(sl);
+        inner.appendChild(sd);
       }
+      d.appendChild(inner);
+      ol.appendChild(d);
+      secEls.push(d);
     });
-    panel.appendChild(body);
-    ov.appendChild(panel);
-    ov.addEventListener("click", function (e) { if (e.target === ov) { state.note = null; render(); } });
-    root.appendChild(ov);
-  }
-  function renderNotesList(root) {
-    var ov = el("div", "koi-note-ov"), panel = el("section", "koi-note-panel");
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "Condition notes");
-    var head = el("div", "koi-note-head");
-    head.appendChild(el("h2", "koi-note-title", "Condition notes"));
-    var x = el("button", "koi-note-x", "Close");
-    x.type = "button";
-    x.addEventListener("click", function () { state.notesList = false; render(); });
-    head.appendChild(x);
-    panel.appendChild(head);
-    panel.appendChild(el("p", "koi-note-meta", noteCount() + " conditions · our own writing · not clinician-reviewed"));
-    var body = el("div", "koi-note-scroll");
-    var groups = {};
-    NOTES.forEach(function (n) { (groups[n.specialty || "Other"] = groups[n.specialty || "Other"] || []).push(n); });
-    Object.keys(groups).sort().forEach(function (g) {
-      body.appendChild(el("h3", "koi-note-h", g));
-      var list = el("div", "koi-notes-list");
-      groups[g].sort(function (a, b) { return a.condition.localeCompare(b.condition); }).forEach(function (n) {
-        var row = el("button", "koi-notes-row");
-        row.type = "button";
-        row.appendChild(el("span", null, n.condition));
-        row.appendChild(el("small", null, (n.sections || []).length + " sections · checked " + (n.checked_date || "")));
-        row.addEventListener("click", function () { state.notesList = false; state.note = n.slug; render(); });
-        list.appendChild(row);
+    body.appendChild(ol);
+
+    var foot = el("div", "koi-lib-foot");
+    if (at > 0) {
+      var prev = el("button", "koi-lib-footbtn", "← " + order[at - 1].condition);
+      prev.type = "button";
+      prev.addEventListener("click", function () { openNote(order[at - 1].slug, "lib-row-" + order[at - 1].slug); });
+      foot.appendChild(prev);
+    }
+    if (at >= 0 && at < order.length - 1) {
+      var next = el("button", "koi-lib-footbtn is-next", order[at + 1].condition + " →");
+      next.type = "button";
+      next.addEventListener("click", function () { openNote(order[at + 1].slug, "lib-row-" + order[at + 1].slug); });
+      foot.appendChild(next);
+    }
+    body.appendChild(foot);
+    cols.appendChild(body);
+
+    /* the rail: where you are, and the questions, on a wide screen */
+    var rail = el("aside", "koi-note-rail");
+    rail.appendChild(el("p", "koi-rail-k", "On this page"));
+    var railNav = el("nav", "koi-rail-nav");
+    railNav.setAttribute("aria-label", "Sections in this note");
+    var railBtns = [];
+    secs.forEach(function (s, i) {
+      var b = el("button", "koi-rail-link");
+      b.type = "button";
+      b.appendChild(el("span", "koi-rail-n", String(i + 1)));
+      b.appendChild(el("span", null, s.heading));
+      b.addEventListener("click", function () { jumpTo(i, true); });
+      railNav.appendChild(b);
+      railBtns.push(b);
+    });
+    rail.appendChild(railNav);
+    if (cards.length) {
+      rail.appendChild(el("p", "koi-rail-k", "Questions"));
+      var rq = el("div", "koi-rail-q");
+      rq.appendChild(el("p", "koi-rail-qn", cards.length + (cards.length === 1 ? " question" : " questions")));
+      rq.appendChild(el("p", "koi-rail-qs", right + " right · " + wrong + " wrong · " + (cards.length - right - wrong) + " not tried"));
+      var rp = el("button", "koi-rail-practise", "Practise");
+      rp.type = "button";
+      rp.addEventListener("click", function () { practiseNote(slug); });
+      rq.appendChild(rp);
+      rail.appendChild(rq);
+    }
+    cols.appendChild(rail);
+    panel.appendChild(cols);
+
+    function jumpTo(i, focus) {
+      var d = document.getElementById("koi-sec-" + i);
+      if (!d) return;
+      d.open = true;
+      body.scrollTo({ top: d.offsetTop - 8, behavior: REDUCE ? "auto" : "smooth" });
+      if (focus) { var s = d.querySelector("summary"); if (s) s.focus({ preventScroll: true }); }
+    }
+    expand.addEventListener("click", function () {
+      var open = expand.getAttribute("aria-pressed") !== "true";
+      secEls.forEach(function (d) { d.open = open; });
+      expand.setAttribute("aria-pressed", String(open));
+      expand.textContent = open ? "Collapse all" : "Expand all";
+    });
+
+    /* a hairline that fills as the note is read, and the rail following along */
+    var ticking = false;
+    function onScroll() {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () {
+        ticking = false;
+        var max = body.scrollHeight - body.clientHeight;
+        progFill.style.width = (max > 0 ? Math.min(100, Math.round((body.scrollTop / max) * 100)) : 0) + "%";
+        var current = 0;
+        secEls.forEach(function (d, i) { if (d.offsetTop - body.scrollTop < 90) current = i; });
+        railBtns.forEach(function (b, i) { b.classList.toggle("is-now", i === current); });
       });
-      body.appendChild(list);
-    });
-    panel.appendChild(body);
+    }
+    body.addEventListener("scroll", onScroll);
+    onScroll();
+
     ov.appendChild(panel);
-    ov.addEventListener("click", function (e) { if (e.target === ov) { state.notesList = false; render(); } });
+    ov.addEventListener("click", function (e) { if (e.target === ov) dismiss(); });
+    closeBtn.addEventListener("click", function () { dismiss(); });
+    function dismiss() {
+      var back2 = state.noteFocus;
+      state.note = null;
+      render();
+      announce("Note closed");
+      if (back2) focusKey(back2);
+    }
+    state.untrap = trapFocus(panel, dismiss);
     root.appendChild(ov);
+    panel.focus();
+    announce(n.condition + " note opened, " + secs.length + " sections");
   }
-  function notesPanel() {
+
+  function practiseNote(slug) {
+    var cards = cardsForNote(slug);
+    if (!cards.length) return;
+    filters.cond = slug;
+    save("koi.off.filters.v1", filters);
+    state.note = null; state.notesList = false;
+    view = "study"; save("koi.off.view.v1", view);
+    render();
+    announce("Practising " + cards.length + " questions on " + (noteBySlug(slug) || {}).condition);
+  }
+  function openCard(card) {
+    state.note = null;
+    view = "study"; save("koi.off.view.v1", view);
+    buildSession();
+    var i = -1;
+    state.cards.forEach(function (c, k) { if (c.id === card.id) i = k; });
+    if (i < 0) { state.cards = [card].concat(state.cards); i = 0; }
+    state.at = i;
+    render();
+  }
+  function libraryPanel() {
     var wrap = el("section", "koi-panel");
-    wrap.appendChild(el("h2", "koi-h", "Condition notes"));
+    wrap.appendChild(el("h2", "koi-h", "Knowledge library"));
     if (noteCount()) {
-      wrap.appendChild(el("p", "koi-pool", noteCount() + " conditions loaded · not clinician-reviewed"));
-      var browse = el("button", "koi-primary", "Browse the notes");
+      wrap.appendChild(el("p", "koi-pool", noteCount() + " conditions · searchable, folding sections, and the questions that go with each"));
+      var browse = el("button", "koi-primary", "Open the library");
       browse.type = "button";
-      browse.addEventListener("click", function () { state.notesList = true; render(); });
+      browse.setAttribute("data-fk", "library-open");
+      browse.addEventListener("click", function () { LIB.back = "settings"; view = "library"; save("koi.off.view.v1", view); render(); });
       wrap.appendChild(browse);
     } else {
       wrap.appendChild(el("p", "koi-pool", "No notes loaded yet. Import koi-notes.txt to read a note after a question."));
@@ -770,6 +1345,19 @@
     tRow.appendChild(box);
     wrap.appendChild(tRow);
 
+    if (filters.cond && noteBySlug(filters.cond)) {
+      var condRow = el("div", "koi-condbar");
+      condRow.appendChild(document.createTextNode("Only questions on "));
+      condRow.appendChild(el("strong", null, noteBySlug(filters.cond).condition));
+      var clearCond2 = el("button", null, "All conditions");
+      clearCond2.type = "button";
+      clearCond2.addEventListener("click", function () {
+        filters.cond = null; save("koi.off.filters.v1", filters); render();
+      });
+      condRow.appendChild(clearCond2);
+      wrap.appendChild(condRow);
+    }
+
     var p = pool(), sets = histSets();
     var counts = { n: 0, r: 0, w: 0 };
     BANK.forEach(function (c) { var id = shortId(c.id); if (sets.w[id]) counts.w++; else if (sets.r[id]) counts.r++; else counts.n++; });
@@ -782,7 +1370,7 @@
     start.addEventListener("click", startSession);
     wrap.appendChild(start);
     root.appendChild(wrap);
-    root.appendChild(notesPanel());
+    root.appendChild(libraryPanel());
   }
 
   function renderStudy(root) {
@@ -798,9 +1386,10 @@
     top.appendChild(line);
     var headBtns = el("div", "koi-head-btns");
     if (noteCount()) {
-      var notesBtn = el("button", "koi-sheet-open", "Notes");
+      var notesBtn = el("button", "koi-sheet-open", "Library");
       notesBtn.type = "button";
-      notesBtn.addEventListener("click", function () { state.notesList = true; render(); });
+      notesBtn.setAttribute("data-fk", "library-open");
+      notesBtn.addEventListener("click", function () { LIB.back = "study"; view = "library"; save("koi.off.view.v1", view); render(); });
       headBtns.appendChild(notesBtn);
     }
     var sheetBtn = el("button", "koi-sheet-open", state.sheet ? "Hide sheet" : "Sheet");
@@ -811,6 +1400,20 @@
     root.appendChild(top);
 
     if (state.sheet) root.appendChild(renderSheet());
+
+    if (filters.cond && noteBySlug(filters.cond)) {
+      var cb = el("div", "koi-condbar");
+      cb.appendChild(document.createTextNode("Practising questions on "));
+      cb.appendChild(el("strong", null, noteBySlug(filters.cond).condition));
+      var clearCond = el("button", null, "All questions");
+      clearCond.type = "button";
+      clearCond.addEventListener("click", function () {
+        filters.cond = null; save("koi.off.filters.v1", filters);
+        buildSession(); render();
+      });
+      cb.appendChild(clearCond);
+      root.appendChild(cb);
+    }
 
     var track = el("div", "koi-track");
     var fill = el("span");
@@ -835,6 +1438,8 @@
     art.appendChild(head);
 
     var q = el("div", "koi-q");
+    q.setAttribute("role", "heading");
+    q.setAttribute("aria-level", "2");
     q.appendChild(stemHTML(card));
     attachHighlighter(q, card);
     art.appendChild(q);
@@ -908,13 +1513,16 @@
         notes.appendChild(d);
       });
       ans.appendChild(notes);
-      var rel = noteFor(card);
+      var rel = noteForCard(card);
       if (rel) {
         var more = el("button", "koi-readmore");
         more.type = "button";
-        more.appendChild(el("span", "koi-readmore-k", "Read more"));
+        more.setAttribute("data-fk", "readmore-" + rel.slug);
+        more.appendChild(el("span", "koi-readmore-k", "Read the note"));
         more.appendChild(el("span", "koi-readmore-t", rel.condition));
-        more.addEventListener("click", function () { state.note = rel.slug; render(); });
+        var relN = cardsForNote(rel.slug).length;
+        more.appendChild(el("span", "koi-readmore-m", relN + (relN === 1 ? " question" : " questions") + " on this condition · folding sections"));
+        more.addEventListener("click", function () { openNote(rel.slug, "readmore-" + rel.slug); });
         ans.appendChild(more);
       }
       art.appendChild(ans);
@@ -1094,21 +1702,46 @@
 
   function render() {
     var root = document.getElementById("root");
+    if (state.untrap) { state.untrap(); state.untrap = null; }
+    if (state.unkey) { state.unkey(); state.unkey = null; }
+    document.body.classList.toggle("koi-wide", view === "library" || !!state.note);
     root.replaceChildren();
+    var skip = el("a", "koi-skip", "Skip to content");
+    skip.href = "#koi-main";
+    root.appendChild(skip);
+    var live = el("p", "koi-sr", "");
+    live.id = "koi-live";
+    live.setAttribute("aria-live", "polite");
+    root.appendChild(live);
     var sc = score();
     var bar = el("div", "koi-bar koi-topbar");
     var left = el("div", "koi-bar-left");
     left.appendChild(el("p", "koi-brand", "Quesmed"));
     left.appendChild(el("p", "koi-bar-sub", sc.pct === null ? "no score yet" : sc.pct + "% correct · " + sc.r + " of " + sc.n));
     bar.appendChild(left);
+    if (view !== "library") {
+      var libBtn = el("button", "koi-gear koi-gear-lib", "Library");
+      libBtn.type = "button";
+      libBtn.setAttribute("data-fk", "library-open");
+      libBtn.addEventListener("click", function () {
+        LIB.back = view; view = "library";
+        save("koi.off.view.v1", view); render();
+      });
+      bar.appendChild(libBtn);
+    }
     var gear = el("button", "koi-gear", view === "study" ? "Settings" : "Questions");
     gear.type = "button";
     gear.addEventListener("click", function () { view = view === "study" ? "settings" : "study"; save("koi.off.view.v1", view); if (view === "study") buildSession(); render(); });
     bar.appendChild(gear);
     root.appendChild(bar);
-    if (view === "settings") renderSettings(root); else { buildSession(); renderStudy(root); }
+    var main = el("main");
+    main.id = "koi-main";
+    main.tabIndex = -1;
+    root.appendChild(main);
+    if (view === "library" && noteCount()) renderLibrary(main);
+    else if (view === "settings") renderSettings(main);
+    else { buildSession(); renderStudy(main); }
     if (state.note) renderNote(root, state.note);
-    if (state.notesList) renderNotesList(root);
   }
 
   function start() {
@@ -1121,6 +1754,7 @@
     }
     new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function (text) {
       BANK = JSON.parse(text);
+      if (filters.cond && !noteBySlug(filters.cond)) { filters.cond = null; save("koi.off.filters.v1", filters); }
       document.getElementById("loading").remove();
       render();
     }).catch(function (e) {
