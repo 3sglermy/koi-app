@@ -1765,3 +1765,9 @@ body { background: #f7f3ea; }
   .koi .koi-note-panel .koi-lib-secsum .koi-lib-sect { flex: 1 1 auto; min-width: 0; }
   .koi .koi-note-panel .koi-lib-secsum .koi-lib-secp { flex: 1 1 100%; order: 3; margin-top: 5px; }
 }
+
+/* embed: the page is a popup inside Koi, so it brings the library and nothing
+   the popup frame already carries */
+.koi-embed .koi-topbar { display: none; }
+.koi-embed .koi-skip { display: none; }
+.koi-embed .koi-lib { padding-top: 14px; }

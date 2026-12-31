@@ -15,6 +15,19 @@
 
   var filters = store("koi.off.filters.v1", { sec: "any", status: "any", diff: "any", size: 10, topics: [] });
   var view = store("koi.off.view.v1", "settings");
+  /* opened as a popup from the Koi extension: the query picks the view, and
+     embed mode drops the chrome the popup already carries */
+  var QP = (function () {
+    var out = {}, q = location.search.replace(/^\?/, "").split("&");
+    for (var i = 0; i < q.length; i++) {
+      var kv = q[i].split("=");
+      if (kv[0]) out[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || "");
+    }
+    return out;
+  })();
+  var EMBED = QP.embed === "1";
+  if (QP.view === "library") view = "library";
+  if (EMBED) document.body.classList.add("koi-embed");
   var marks = store("koi.off.marks.v1", {});
   var hist = [];
   for (var i = 0; i < 8; i++) hist = hist.concat(store("koi.off.h.v1.c" + i, []));
