@@ -1140,7 +1140,7 @@ body { background: #f6f1e7; }
   .koi-note-actsmeta { flex: 1 1 100%; order: 3; }
   .koi-lib-secbody { padding-left: 26px; }
   /* the folded row keeps its highlighted line on a phone: the colour is the point */
-  .koi-lib-secp { display: block; grid-column: 2; grid-row: 2; font-size: 11.5px; margin-top: 3px; }
+  .koi-lib-secp { display: block; font-size: 11.5px; }
   .koi-lib-foot { flex-direction: column; gap: 10px; }
   .koi-lib-footbtn.is-next { text-align: left; }
 }
@@ -1757,3 +1757,11 @@ body { background: #f7f3ea; }
 
 .koi-note-key { margin: 2px 0 12px; font: 400 11px/1.9 var(--lib-sans); letter-spacing: .03em; color: var(--lib-ink2); }
 .koi-note-key .koi-md-hl { font-weight: 500; }
+
+/* a folded section row on a phone: heading on its own line, the highlighted
+   line under it, the marker on the heading line */
+@media (max-width: 620px) {
+  .koi .koi-note-panel .koi-lib-secsum { flex-wrap: wrap; align-items: baseline; }
+  .koi .koi-note-panel .koi-lib-secsum .koi-lib-sect { flex: 1 1 auto; min-width: 0; }
+  .koi .koi-note-panel .koi-lib-secsum .koi-lib-secp { flex: 1 1 100%; order: 3; margin-top: 5px; }
+}
