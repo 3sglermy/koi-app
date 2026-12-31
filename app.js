@@ -626,24 +626,29 @@
         }).then(function (text) {
           say("Reading " + Math.round(text.length / 1048576) + " MB of notes…");
           return rest().then(function () {
-            var d = null, err = null;
+            var raw = text, d = null, err = null;
             try { d = JSON.parse(text); } catch (e) { err = e; }
             text = null;
             if (!d) throw new Error("The file opened, but its text is not readable as notes" + (err && err.message ? " (" + err.message + ")" : "") + ". Try downloading it again.");
             var list = Array.isArray(d.notes) ? d.notes : Array.isArray(d) ? d : null;
             if (!list || !list.length) throw new Error("That file has no notes in it.");
-            return { list: list, version: d.version || "" };
+            return { list: list, version: d.version || "", text: raw };
           });
         }).then(function (got) {
           say("Saving " + got.list.length.toLocaleString("en-GB") + " notes on this device…");
           return rest().then(function () {
             if (!window.KoiStore || !window.KoiStore.put) throw new Error("This browser cannot store the notes here.");
-            return window.KoiStore.put("notes", { notes: got.list, version: got.version }).then(function () {
-              return window.KoiStore.get("notes");
+            /* one string, not a graph of objects: cheaper to write on a phone, and
+               the page parses it back at boot in milliseconds */
+            var rec = { text: got.text, version: got.version, count: got.list.length };
+            return window.KoiStore.put("notesText", rec).then(function () {
+              return window.KoiStore.get("notesText");
             }).then(function (back) {
-              var n = back && Array.isArray(back.notes) ? back.notes.length : 0;
-              if (n !== got.list.length) throw new Error("Only " + n.toLocaleString("en-GB") + " of " + got.list.length.toLocaleString("en-GB") + " notes were saved. Try again with this tab in the foreground.");
-              say("Saved " + n.toLocaleString("en-GB") + " notes. Opening the library…");
+              if (!back || typeof back.text !== "string" || back.text.length !== rec.text.length) {
+                throw new Error("The notes did not save completely. Try again with this tab in the foreground.");
+              }
+            }).then(function () {
+              say("Saved " + got.list.length.toLocaleString("en-GB") + " notes. Opening the library…");
               setTimeout(function () { location.reload(); }, 450);
             });
           });

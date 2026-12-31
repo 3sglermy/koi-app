@@ -8,7 +8,7 @@
 <title>Quesmed, offline</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=2026-12-31T1200">
+<link rel="stylesheet" href="./style.css?v=2026-12-31T1205">
 </head>
 <body>
 <div class="koi-wrap koi">
@@ -393,9 +393,21 @@ var KoiZip = (function () {
     s.onload = function () { document.dispatchEvent(new Event('DOMContentLoaded')); };
     /* the notes are a separate private file: load them before the reader starts */
     var go = function () { document.body.appendChild(s); };
-    get('notes').then(function (n) {
-      if (n && Array.isArray(n.notes)) { window.__KOI_NOTES = n.notes; return; }
-      try { var raw = localStorage.getItem('koi.off.notes.v1'); if (raw) window.__KOI_NOTES = (JSON.parse(raw) || {}).notes || []; } catch (e) {}
+    /* the notes are kept as the text they came in as: writing one 13 MB string is
+       far cheaper on a phone than cloning a graph of twenty thousand objects, and
+       the parse here costs milliseconds */
+    get('notesText').then(function (rec) {
+      if (rec && typeof rec.text === 'string') {
+        try {
+          var parsed = JSON.parse(rec.text);
+          var list = Array.isArray(parsed.notes) ? parsed.notes : Array.isArray(parsed) ? parsed : null;
+          if (list) { window.__KOI_NOTES = list; return; }
+        } catch (e) {}
+      }
+      return get('notes').then(function (n) {
+        if (n && Array.isArray(n.notes)) { window.__KOI_NOTES = n.notes; return; }
+        try { var raw = localStorage.getItem('koi.off.notes.v1'); if (raw) window.__KOI_NOTES = (JSON.parse(raw) || {}).notes || []; } catch (e) {}
+      });
     }).catch(function () {}).then(go, go);
   }
   function showImport(msg) {
@@ -433,7 +445,7 @@ var KoiZip = (function () {
     if (b && b.bank) { boot(b); } else { showImport(); }
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-31T1200';
+  var BUILD = '2026-12-31T1205';
   /* the stylesheet carries the same stamp as the script, so a new shell
      never runs against a stylesheet the service worker kept from before */
   var cssLink = document.querySelector('link[rel="stylesheet"][href*="style.css"]');
