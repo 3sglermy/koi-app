@@ -1771,3 +1771,5 @@ body { background: #f7f3ea; }
 .koi-embed .koi-topbar { display: none; }
 .koi-embed .koi-skip { display: none; }
 .koi-embed .koi-lib { padding-top: 14px; }
+.koi-embed .koi-lib-back { display: none; }
+.koi-embed .koi-lib-top { padding-top: 4px; }
