@@ -2101,19 +2101,31 @@
     if (state.note) renderNote(root, state.note);
   }
 
+  function bankReady(text) {
+    BANK = JSON.parse(text);
+    if (filters.cond && !noteBySlug(filters.cond)) { filters.cond = null; save("koi.off.filters.v1", filters); }
+    var ld = document.getElementById("loading");
+    if (ld) ld.remove();
+    render();
+  }
   function start() {
-    var b64 = document.getElementById("koi-bank").textContent.trim();
-    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    var held = document.getElementById("koi-bank").textContent.trim();
+    /* the shell hands over either the gzip-in-base64 the bank ships as, or the
+       text it already decoded once (kept so a launch stops paying for the gzip) */
+    if (held.charAt(0) === "{" || held.charAt(0) === "[") { bankReady(held); return; }
+    var bin, bytes;
+    try { bin = atob(held); } catch (e) {
+      document.getElementById("root").textContent = "The bank did not load: " + e.message;
+      return;
+    }
+    bytes = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     if (typeof DecompressionStream !== "function") {
       document.getElementById("root").textContent = "This browser cannot unpack the bank (no DecompressionStream). iOS 16.4 or later is needed.";
       return;
     }
     new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text().then(function (text) {
-      BANK = JSON.parse(text);
-      if (filters.cond && !noteBySlug(filters.cond)) { filters.cond = null; save("koi.off.filters.v1", filters); }
-      document.getElementById("loading").remove();
-      render();
+      bankReady(text);
     }).catch(function (e) {
       document.getElementById("root").textContent = "The bank did not load: " + e.message;
     });
