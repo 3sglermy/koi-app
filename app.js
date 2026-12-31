@@ -34,13 +34,30 @@
     if (!EMBED) return;
     var seeded = false;
     var announce = function () {
-      try { parent.postMessage({ type: "koi-notes-ready", hasNotes: (window.__KOI_NOTES || []).length > 0, count: (window.__KOI_NOTES || []).length }, "*"); } catch (e) {}
+      var hasBank = !!document.getElementById("koi-bank");
+      try { parent.postMessage({ type: "koi-notes-ready", hasNotes: (window.__KOI_NOTES || []).length > 0, hasBank: hasBank, count: (window.__KOI_NOTES || []).length }, "*"); } catch (e) {}
     };
     window.addEventListener("message", function (e) {
       if (!/^chrome-extension:\/\//.test(String(e.origin || ""))) return;
       var d = e.data;
       /* the extension may have missed the first announcement; it asks again */
-      if (d && d.type === "koi-notes-ping") { if (!seeded) announce(); return; }
+      if (d && d.type === "koi-notes-ping") { announce(); return; }
+      /* the question bank, handed over the same way the notes are: this device keeps
+         it in the extension, the framed app keeps it here, so the app opens ready */
+      if (d && d.type === "koi-bank-seed" && typeof d.text === "string") {
+        var bankText = d.text;
+        var bad = function (why) { try { parent.postMessage({ type: "koi-bank-seed-failed", why: String(why) }, "*"); } catch (err) {} };
+        if (bankText.length < 200) return bad("short payload");
+        try { JSON.parse(bankText); } catch (err) { return bad("not json"); }
+        seeded = true;
+        return window.KoiStore.put("bankText", bankText).then(function () {
+          return window.KoiStore.get("bankText");
+        }).then(function (back) {
+          if (typeof back !== "string" || back.length !== bankText.length) throw new Error("short write");
+          try { parent.postMessage({ type: "koi-bank-seed-ack" }, "*"); } catch (err) {}
+          setTimeout(function () { location.reload(); }, 200);
+        }).catch(function (err) { bad(err && err.message ? err.message : "write failed"); });
+      }
       if (!d || d.type !== "koi-notes-seed" || typeof d.text !== "string") return;
       seeded = true;
       var parsed = null;

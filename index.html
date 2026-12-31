@@ -8,7 +8,7 @@
 <title>Quesmed, offline</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=2026-12-31T1310">
+<link rel="stylesheet" href="./style.css?v=2026-12-31T1330">
 </head>
 <body>
 <div class="koi-wrap koi">
@@ -469,11 +469,43 @@ var KoiZip = (function () {
       fr.readAsArrayBuffer(f);
     });
   }
+  /* the extension ships this app with its data beside it. On a first run with empty
+     storage the app takes that copy, so it opens ready instead of asking for a file.
+     On the web build those paths do not exist and this falls through to the import gate. */
+  function packagedFetch(name) {
+    var tries = ['../data/' + name, 'data/' + name], i = 0;
+    function next() {
+      if (i >= tries.length) return Promise.reject(new Error('no ' + name));
+      return fetch(tries[i++], { cache: 'force-cache' }).then(function (r) {
+        if (!r.ok) throw new Error(String(r.status));
+        return r;
+      }).catch(next);
+    }
+    return next();
+  }
+  function bundledBoot() {
+    return packagedFetch('quesmed-bank.json.gz').then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+      if (typeof DecompressionStream !== 'function') throw new Error('cannot unpack');
+      return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    }).then(function (text) {
+      var head = String(text || '').replace(/^\uFEFF/, '').trim().charAt(0);
+      if (head !== '{' && head !== '[') throw new Error('the bundled bank is not readable');
+      return put('bankText', text);
+    }).then(function () {
+      return packagedFetch('koi-notes-2026-12-31.txt').then(function (r) { return r.text(); }).then(function (nt) {
+        var parsed = JSON.parse(nt);
+        var list = Array.isArray(parsed.notes) ? parsed.notes : Array.isArray(parsed) ? parsed : null;
+        if (!list) throw new Error('the bundled notes are not readable');
+        return put('notesText', { text: nt, version: parsed.version || '', count: list.length });
+      }).catch(function () { /* notes are optional here */ });
+    }).then(function () { boot({}); });
+  }
   get('bank').then(function (b) {
-    if (b && b.bank) { boot(b); } else { showImport(); }
+    if (b && b.bank) { boot(b); return; }
+    return bundledBoot().catch(function () { showImport(); });
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-31T1310';
+  var BUILD = '2026-12-31T1330';
   /* the stylesheet carries the same stamp as the script, so a new shell
      never runs against a stylesheet the service worker kept from before */
   var cssLink = document.querySelector('link[rel="stylesheet"][href*="style.css"]');
@@ -490,7 +522,9 @@ var KoiZip = (function () {
     }).catch(function () {});
   }
 
-  if ('serviceWorker' in navigator) {
+  /* the same source runs as the web build and inside the extension: the service
+     worker and the build check are web-only, because an extension page has neither */
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     var hadController = !!navigator.serviceWorker.controller, reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
       if (!hadController || reloaded) return;
