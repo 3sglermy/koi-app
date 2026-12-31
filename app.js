@@ -28,6 +28,30 @@
   var EMBED = QP.embed === "1";
   if (QP.view === "library") view = "library";
   if (EMBED) document.body.classList.add("koi-embed");
+  /* the popup brings the library with it: the frame says what it holds, and
+     accepts the notes from the extension when this device has none */
+  function seedListener() {
+    if (!EMBED) return;
+    window.addEventListener("message", function (e) {
+      if (!/^chrome-extension:\/\//.test(String(e.origin || ""))) return;
+      var d = e.data;
+      if (!d || d.type !== "koi-notes-seed" || typeof d.text !== "string") return;
+      var parsed = null;
+      try { parsed = JSON.parse(d.text); } catch (err) { return; }
+      var list = parsed && Array.isArray(parsed.notes) ? parsed.notes : Array.isArray(parsed) ? parsed : null;
+      if (!list || !list.length) return;
+      var rec = { text: d.text, version: (parsed && parsed.version) || "", count: list.length };
+      window.KoiStore.put("notesText", rec).then(function () {
+        return window.KoiStore.get("notesText");
+      }).then(function (back) {
+        if (!back || typeof back.text !== "string" || back.text.length !== rec.text.length) throw new Error("short write");
+        location.reload();
+      }).catch(function () {
+        try { parent.postMessage({ type: "koi-notes-seed-failed" }, "*"); } catch (err) {}
+      });
+    });
+    try { parent.postMessage({ type: "koi-notes-ready", hasNotes: (window.__KOI_NOTES || []).length > 0, count: (window.__KOI_NOTES || []).length }, "*"); } catch (e) {}
+  }
   var marks = store("koi.off.marks.v1", {});
   var hist = [];
   for (var i = 0; i < 8; i++) hist = hist.concat(store("koi.off.h.v1.c" + i, []));
@@ -2100,7 +2124,7 @@
     main.tabIndex = -1;
     root.appendChild(main);
     if (view === "library" && noteCount()) renderLibrary(main);
-    else if (view === "settings") renderSettings(main);
+    else if (view === "settings" || (view === "library" && !noteCount())) renderSettings(main);
     else { buildSession(); renderStudy(main); }
     if (state.note) renderNote(root, state.note);
   }
@@ -2113,6 +2137,7 @@
     render();
   }
   function start() {
+    seedListener();
     var held = document.getElementById("koi-bank").textContent.trim();
     /* the shell hands over either the gzip-in-base64 the bank ships as, or the
        text it already decoded once (kept so a launch stops paying for the gzip) */

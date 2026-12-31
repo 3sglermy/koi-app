@@ -8,7 +8,7 @@
 <title>Quesmed, offline</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=2026-12-31T1220">
+<link rel="stylesheet" href="./style.css?v=2026-12-31T1230">
 </head>
 <body>
 <div class="koi-wrap koi">
@@ -473,7 +473,7 @@ var KoiZip = (function () {
     if (b && b.bank) { boot(b); } else { showImport(); }
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-31T1220';
+  var BUILD = '2026-12-31T1230';
   /* the stylesheet carries the same stamp as the script, so a new shell
      never runs against a stylesheet the service worker kept from before */
   var cssLink = document.querySelector('link[rel="stylesheet"][href*="style.css"]');
