@@ -1773,3 +1773,21 @@ body { background: #f7f3ea; }
 .koi-embed .koi-lib { padding-top: 14px; }
 .koi-embed .koi-lib-back { display: none; }
 .koi-embed .koi-lib-top { padding-top: 4px; }
+
+/* the notes import says what it is doing, at every stage, and keeps saying it
+   until the library opens; a failure stays on screen with its reason */
+.koi-import-state {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 90;
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #16241c;
+  color: #f7f3ea;
+  font: 500 12.5px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .7);
+}
+.koi-import-state.is-bad { background: #7a2414; color: #fff6f2; }

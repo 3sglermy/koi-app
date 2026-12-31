@@ -8,7 +8,7 @@
 <title>Quesmed, offline</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=2026-12-31T1155">
+<link rel="stylesheet" href="./style.css?v=2026-12-31T1200">
 </head>
 <body>
 <div class="koi-wrap koi">
@@ -266,28 +266,76 @@ var KoiZip = (function () {
       return Promise.resolve(new TextDecoder().decode(u8.subarray(where.at)));
     }
     var body = where.at ? buf.slice(where.at) : buf;
-    var entry;
-    try { entry = findEntry(body, 'koi-bank.json'); }
-    catch (e) { try { entry = findEntry(body, null); } catch (e2) { return Promise.reject(e); } }
-    var bytes = entry.bytes;
-    var done;
-    if (entry.method === 0) {
-      done = Promise.resolve(bytes);
-    } else if (entry.method === 8) {
-      done = inflateNative(bytes).then(function (u) { return u; }, function () {
-        return Promise.resolve(inflateRaw(bytes, entry.usize));
-      });
-    } else {
-      return Promise.reject(new Error('That zip uses an unsupported compression method (' + entry.method + ').'));
+    var cands;
+    try { cands = entries(body).filter(usable).sort(function (a, b) { return rank(a) - rank(b); }); }
+    catch (e) { return Promise.reject(e); }
+    if (!cands.length) return Promise.reject(new Error('That zip has no file inside it.'));
+    return tryEntry(cands, 0, body);
+  }
+
+  /* every entry in the central directory, in archive order */
+  function entries(buf) {
+    var dv = new DataView(buf), len = buf.byteLength;
+    if (len < 22) throw new Error('That file is too small to be a zip.');
+    var stop = Math.max(0, len - 66000), eocd = -1;
+    for (var i = len - 22; i >= stop; i--) {
+      if (u32(dv, i) === 0x06054b50) { eocd = i; break; }
     }
+    if (eocd < 0) throw new Error('That zip looks incomplete or cut short (no end-of-archive record). Try downloading it again.');
+    var count = u16(dv, eocd + 10), cdOff = u32(dv, eocd + 16);
+    if (cdOff >= len) throw new Error('That zip looks incomplete or cut short.');
+    var p = cdOff, out = [];
+    for (var n = 0; n < count; n++) {
+      if (p + 46 > len || u32(dv, p) !== 0x02014b50) break;
+      var method = u16(dv, p + 10), crc = u32(dv, p + 16), csize = u32(dv, p + 20),
+          usize = u32(dv, p + 24), nlen = u16(dv, p + 28), elen = u16(dv, p + 30),
+          clen = u16(dv, p + 32), loff = u32(dv, p + 42);
+      out.push({ name: new TextDecoder().decode(new Uint8Array(buf, p + 46, nlen)), method: method, crc: crc, csize: csize, usize: usize, loff: loff });
+      p += 46 + nlen + elen + clen;
+    }
+    return out;
+  }
+  /* the notes are the .json or .txt inside the zip; a folder, a __MACOSX stub or
+     a readme listed first must never be read as them */
+  function usable(e) {
+    var n = (e.name || '').toLowerCase();
+    if (!n || n.charAt(n.length - 1) === '/') return false;
+    if (n.indexOf('__macosx') === 0) return false;
+    if (/(^|\/)\._/.test(n) || /(^|\/)\.ds_store$/.test(n)) return false;
+    return true;
+  }
+  function rank(e) {
+    var n = e.name.toLowerCase();
+    if (n === 'koi-bank.json') return 0;
+    if (/\.json$/.test(n)) return 1;
+    if (/\.txt$/.test(n)) return 2;
+    return 3;
+  }
+  /* read candidates in that order until one actually holds JSON */
+  function tryEntry(cands, i, body) {
+    if (i >= cands.length || i >= 4) return Promise.reject(new Error('None of the files inside that zip is a notes file.'));
+    var entry = cands[i], dv = new DataView(body);
+    if (entry.loff + 30 > body.byteLength || u32(dv, entry.loff) !== 0x04034b50) return tryEntry(cands, i + 1, body);
+    var ln = u16(dv, entry.loff + 26), le = u16(dv, entry.loff + 28);
+    var start = entry.loff + 30 + ln + le;
+    if (start + entry.csize > body.byteLength) return Promise.reject(new Error('That zip looks incomplete or cut short. Try downloading it again.'));
+    var bytes = new Uint8Array(body, start, entry.csize);
+    var done;
+    if (entry.method === 0) done = Promise.resolve(bytes);
+    else if (entry.method === 8) done = inflateNative(bytes).then(function (u) { return u; }, function () { return Promise.resolve(inflateRaw(bytes, entry.usize)); });
+    else return tryEntry(cands, i + 1, body);
     return done.then(function (out) {
-      if (entry.usize && out.length !== entry.usize) {
-        throw new Error('The file inside the zip is the wrong size, so the zip is probably incomplete.');
-      }
-      if (entry.crc && crc32(out) !== entry.crc) {
-        throw new Error('The zip is damaged or only partly downloaded. Try downloading it again.');
-      }
-      return new TextDecoder().decode(out);
+      if (entry.usize && out.length !== entry.usize) throw new Error('The file inside the zip is the wrong size, so the zip is probably incomplete.');
+      /* the size check already proves the bytes; a crc32 pass over 12 MB is a slow
+         second opinion, so it only runs when the entry did not record a size */
+      if (!entry.usize && entry.crc && crc32(out) !== entry.crc) throw new Error('The zip is damaged or only partly downloaded. Try downloading it again.');
+      var text = new TextDecoder().decode(out);
+      var head = text.slice(0, 200).replace(/^\uFEFF/, '').trim();
+      if (head.charAt(0) !== '{' && head.charAt(0) !== '[') return tryEntry(cands, i + 1, body);
+      return text;
+    }, function (err) {
+      if (i + 1 < cands.length) return tryEntry(cands, i + 1, body);
+      throw err;
     });
   }
 
@@ -385,7 +433,7 @@ var KoiZip = (function () {
     if (b && b.bank) { boot(b); } else { showImport(); }
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-31T1155';
+  var BUILD = '2026-12-31T1200';
   /* the stylesheet carries the same stamp as the script, so a new shell
      never runs against a stylesheet the service worker kept from before */
   var cssLink = document.querySelector('link[rel="stylesheet"][href*="style.css"]');

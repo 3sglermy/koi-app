@@ -595,6 +595,10 @@
     return null;
   }
   function noteCount() { return NOTES.length; }
+  /* Import: reads a notes file the reader picks, and never fails quietly. Each
+     stage says what it is doing, gives the browser a frame to paint it, and the
+     write is read back before the page reloads, so a half-saved library is
+     reported instead of looking like nothing happened. */
   function importNotes() {
     var inp = document.createElement("input");
     inp.type = "file";
@@ -602,23 +606,51 @@
     inp.addEventListener("change", function () {
       var f = inp.files && inp.files[0];
       if (!f) return;
+      var box = el("div", "koi-import-state");
+      box.setAttribute("role", "status");
+      box.setAttribute("aria-live", "polite");
+      document.body.appendChild(box);
+      function say(msg) { box.classList.remove("is-bad"); box.textContent = msg; }
+      function fail(msg) { box.classList.add("is-bad"); box.textContent = msg; }
+      function rest() { return new Promise(function (r) { setTimeout(r, 40); }); }
+      say("Reading " + f.name + " (" + (Math.round(f.size / 104857.6) / 10) + " MB)…");
       var fr = new FileReader();
+      fr.onerror = function () { fail("Could not open that file. Try picking it again."); };
       fr.onload = function () {
-        var ready = window.KoiStore && window.KoiStore.readBankFile
-          ? window.KoiStore.readBankFile(fr.result, { name: f.name, size: f.size })
-          : Promise.resolve(new TextDecoder().decode(fr.result));
-        Promise.resolve(ready).then(function (text) {
-          var d = null;
-          try { d = JSON.parse(text); } catch (e) { d = null; }
-          var list = d && Array.isArray(d.notes) ? d.notes : Array.isArray(d) ? d : null;
-          if (!list || !list.length) { alert("That file has no notes in it. Pick koi-notes.txt."); return; }
-          var save = window.KoiStore && window.KoiStore.put
-            ? window.KoiStore.put("notes", { notes: list, version: (d && d.version) || "" })
-            : Promise.resolve(localStorage.setItem("koi.off.notes.v1", JSON.stringify({ notes: list })));
-          Promise.resolve(save).then(function () { location.reload(); }).catch(function () { alert("Could not save the notes on this device."); });
-        }).catch(function (e) { alert("Could not read it: " + (e && e.message ? e.message : e)); });
+        var buf = fr.result;
+        fr = null;
+        say("Unpacking…");
+        rest().then(function () {
+          if (window.KoiStore && window.KoiStore.readBankFile) return window.KoiStore.readBankFile(buf, { name: f.name, size: f.size });
+          return new TextDecoder().decode(buf);
+        }).then(function (text) {
+          say("Reading " + Math.round(text.length / 1048576) + " MB of notes…");
+          return rest().then(function () {
+            var d = null, err = null;
+            try { d = JSON.parse(text); } catch (e) { err = e; }
+            text = null;
+            if (!d) throw new Error("The file opened, but its text is not readable as notes" + (err && err.message ? " (" + err.message + ")" : "") + ". Try downloading it again.");
+            var list = Array.isArray(d.notes) ? d.notes : Array.isArray(d) ? d : null;
+            if (!list || !list.length) throw new Error("That file has no notes in it.");
+            return { list: list, version: d.version || "" };
+          });
+        }).then(function (got) {
+          say("Saving " + got.list.length.toLocaleString("en-GB") + " notes on this device…");
+          return rest().then(function () {
+            if (!window.KoiStore || !window.KoiStore.put) throw new Error("This browser cannot store the notes here.");
+            return window.KoiStore.put("notes", { notes: got.list, version: got.version }).then(function () {
+              return window.KoiStore.get("notes");
+            }).then(function (back) {
+              var n = back && Array.isArray(back.notes) ? back.notes.length : 0;
+              if (n !== got.list.length) throw new Error("Only " + n.toLocaleString("en-GB") + " of " + got.list.length.toLocaleString("en-GB") + " notes were saved. Try again with this tab in the foreground.");
+              say("Saved " + n.toLocaleString("en-GB") + " notes. Opening the library…");
+              setTimeout(function () { location.reload(); }, 450);
+            });
+          });
+        }).catch(function (e) {
+          fail(e && e.message ? e.message : String(e));
+        });
       };
-      fr.onerror = function () { alert("Could not open that file."); };
       fr.readAsArrayBuffer(f);
     });
     inp.click();
