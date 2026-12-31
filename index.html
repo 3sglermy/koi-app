@@ -8,7 +8,7 @@
 <title>Quesmed, offline</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=0040">
+<link rel="stylesheet" href="./style.css?v=2026-12-31T1105">
 </head>
 <body>
 <div class="koi-wrap koi">
@@ -341,7 +341,7 @@ var KoiZip = (function () {
     holder.id = 'koi-bank'; holder.type = 'text/plain'; holder.textContent = b.bank;
     document.body.appendChild(holder);
     var s = document.createElement('script');
-    s.src = './app.js?v=0040';
+    s.src = './app.js?v=' + BUILD;
     s.onload = function () { document.dispatchEvent(new Event('DOMContentLoaded')); };
     /* the notes are a separate private file: load them before the reader starts */
     var go = function () { document.body.appendChild(s); };
@@ -385,7 +385,11 @@ var KoiZip = (function () {
     if (b && b.bank) { boot(b); } else { showImport(); }
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-31T1055';
+  var BUILD = '2026-12-31T1105';
+  /* the stylesheet carries the same stamp as the script, so a new shell
+     never runs against a stylesheet the service worker kept from before */
+  var cssLink = document.querySelector('link[rel="stylesheet"][href*="style.css"]');
+  if (cssLink) cssLink.href = './style.css?v=' + BUILD;
   function checkBuild() {
     fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
       if (v && v.build && v.build !== BUILD) location.replace('./?v=' + encodeURIComponent(v.build));
