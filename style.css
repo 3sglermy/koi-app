@@ -1112,8 +1112,8 @@ body { background: #f6f1e7; }
   .koi-lib-body { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 14px; }
   .koi-lib-side { position: static; }
   .koi-lib-sidefoot { display: none; }
-  .koi-lib-specs { flex-direction: row; overflow-x: auto; border-top: 0; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
-  .koi-spec { flex: 0 0 auto; width: auto; border: 1px solid var(--lib-line); border-left: 1px solid var(--lib-line); margin-right: 6px; padding: 7px 10px; }
+  .koi-lib-side { display: none; }
+  .koi-lib-specs { display: none; }
   .koi-spec.is-on { border-color: var(--lib-ink); background: var(--lib-ink); color: var(--lib-paper); }
   .koi-spec.is-on em { color: var(--lib-paper); }
   .koi-lrow { grid-template-columns: minmax(0, 1fr) 40px 14px; gap: 8px; padding: 11px 2px; }
@@ -1594,3 +1594,104 @@ body { background: #f7f3ea; }
   .koi .koi-dots::-webkit-scrollbar { display: none; }
   .koi .koi-dot { flex: 0 0 auto; }
 }
+
+/* ═══ the specialty browser: a filter bar on a phone, a full list on a desk ═
+   The old pill row held four of forty-odd specialties and cut the fifth in
+   half. Now one button opens every specialty, scrollable and filterable. */
+.koi-lib-filterbar { display: none; }
+@media (max-width: 899px) {
+  .koi-lib-filterbar {
+    display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 6;
+    padding: 8px 0 10px; background: var(--lib-paper);
+  }
+  .koi-lib-filterbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -8px; height: 8px; background: linear-gradient(var(--lib-paper), rgba(255,255,255,0)); pointer-events: none; }
+  .koi-filterbtn {
+    flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 16px;
+    border: 1px solid var(--lib-line); background: var(--lib-paper); color: var(--lib-ink);
+    cursor: pointer; text-align: left; font: 400 15px/1.2 var(--lib-serif);
+  }
+  .koi-filterbtn::after { content: "\25BE"; margin-left: auto; font: 400 11px/1 var(--lib-sans); color: var(--lib-ox); }
+  .koi-filtername { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .koi-filtercount { flex: 0 0 auto; font: 400 11px/1 var(--lib-sans); font-style: normal; color: var(--lib-ink2); font-variant-numeric: tabular-nums; }
+}
+.koi-lgroup { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 2px; padding: 9px 0 7px; position: sticky; top: 0; z-index: 3; background: linear-gradient(var(--lib-paper) 76%, rgba(255,255,255,0)); font: 700 9.5px/1 var(--lib-sans); letter-spacing: .18em; text-transform: uppercase; color: var(--lib-ox); }
+@media (max-width: 899px) { .koi-lgroup { top: 66px; } }
+.koi-lgroup em { font-style: normal; font-weight: 400; letter-spacing: .06em; color: var(--lib-ink2); }
+.koi-lib-list.is-grouped .koi-lrow { grid-template-columns: minmax(0, 1fr) 54px 16px; }
+.koi-lib-list.is-grouped .koi-lrow .koi-lrow-meta { display: block; }
+.koi-lib-more { padding: 18px 0 8px; text-align: center; }
+.koi-lib-morebtn { min-height: 46px; padding: 0 20px; border: 1px solid var(--lib-line); background: var(--lib-paper); color: var(--lib-ink); cursor: pointer; font: 600 9px/1 var(--lib-sans); letter-spacing: .16em; text-transform: uppercase; }
+.koi-lib-morebtn:hover { border-color: var(--lib-ox); color: var(--lib-ox); }
+
+/* the sheet */
+.koi-ssov { position: fixed; inset: 0; z-index: 60; display: grid; place-items: end center; background: rgba(29, 26, 23, .5); }
+.koi-sspanel { display: flex; flex-direction: column; width: min(620px, 100%); max-height: 92dvh; background: var(--lib-paper); color: var(--lib-ink); border-top: 3px solid var(--lib-rule); }
+.koi-sspanel:focus { outline: none; }
+@media (min-width: 900px) { .koi-ssov { place-items: center; } .koi-sspanel { border: 1px solid var(--lib-line); max-height: 84dvh; box-shadow: 0 24px 70px rgba(29, 26, 23, .3); } }
+.koi-sshead { display: flex; align-items: flex-start; gap: 12px; padding: 16px 16px 12px; border-bottom: 1px solid var(--lib-line); }
+.koi-sstitles { flex: 1 1 auto; min-width: 0; }
+.koi-sskick { margin: 0 0 6px; font: 700 9px/1 var(--lib-sans); letter-spacing: .2em; text-transform: uppercase; color: var(--lib-ox); }
+.koi-ss-title { margin: 0; font: 400 24px/1.1 var(--lib-serif); }
+.koi-ssmeta { margin: 6px 0 0; font: 400 11.5px/1.3 var(--lib-sans); color: var(--lib-ink2); }
+.koi-ssx { flex: 0 0 auto; min-height: 44px; min-width: 44px; padding: 0 12px; border: 1px solid var(--lib-line); background: var(--lib-paper); color: var(--lib-ink); cursor: pointer; font: 600 9px/1 var(--lib-sans); letter-spacing: .14em; text-transform: uppercase; }
+.koi-sssearchwrap { padding: 12px 16px 6px; }
+.koi-ssq { width: 100%; min-height: 46px; padding: 0 14px; border: 1px solid var(--lib-line); background: var(--lib-cream, #f7f3ea); color: var(--lib-ink); font: 400 16px/1.2 var(--lib-serif); -webkit-appearance: none; appearance: none; }
+.koi-ssq::-webkit-search-cancel-button { display: none; }
+.koi-sslist { overflow-y: auto; overscroll-behavior: contain; padding: 4px 10px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.koi-ssrow { display: grid; grid-template-columns: minmax(0, 1fr) 62px 12px; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 10px 8px; border: 0; border-bottom: 1px solid var(--lib-line); background: none; cursor: pointer; text-align: left; }
+.koi-ssrow[hidden] { display: none; }
+.koi-ssrow:hover { background: var(--lib-sand); }
+.koi-ssrow.is-on { background: var(--lib-sand); box-shadow: inset 3px 0 0 var(--lib-ox); }
+.koi-ssmain { min-width: 0; }
+.koi-ssname { display: block; font: 400 16.5px/1.25 var(--lib-serif); color: var(--lib-ink); }
+.koi-sssub { display: block; margin-top: 3px; font: 400 11px/1.3 var(--lib-sans); color: var(--lib-ink2); }
+.koi-ssbar { display: block; height: 4px; background: var(--lib-line); overflow: hidden; }
+.koi-ssbar i { display: block; height: 100%; width: 0; background: var(--lib-teal); transition: width .3s ease; }
+.koi-ssgo { font: 400 12px/1 var(--lib-sans); color: var(--lib-line); text-align: right; }
+.koi-ssrow:hover .koi-ssgo { color: var(--lib-ox); }
+.koi-ssrow.is-noq .koi-ssbar { visibility: hidden; }
+
+/* ── touch pass: targets, scroll chaining, safe areas ───────────────────── */
+@media (max-width: 899px) {
+  .koi-lib-search { min-height: 46px; font-size: 16px; }
+  .koi-lib-back, .koi-note-x, .koi-lib-tool, .koi-lib-sizebtn { min-height: 44px; min-width: 44px; }
+  .koi-lrow { min-height: 56px; }
+  .koi-note-scroll { overscroll-behavior: contain; padding-bottom: calc(36px + env(safe-area-inset-bottom, 0px)); }
+  .koi-lib-qrow { min-height: 48px; }
+  .koi-lib-tocbtn { min-height: 44px; }
+  .koi-note-practise { min-height: 46px; }
+}
+.koi-note-scroll { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.koi-sslist { -webkit-overflow-scrolling: touch; }
+/* the group headers span the card grid, and a phone reads as one column */
+.koi-lib-list.is-grouped .koi-lgroup,
+.koi-lib-list.is-grouped .koi-lib-more { grid-column: 1 / -1; }
+@media (max-width: 520px) {
+  .koi-lib-list { grid-template-columns: 1fr; }
+}
+/* the library's own top row sits on the forest panel: make its controls legible */
+.koi-lib .koi-lib-back { color: #dfe8e0; }
+.koi-lib .koi-lib-sizebtn { border-color: rgba(255, 255, 255, .34); color: #e9efe9; background: rgba(255, 255, 255, .06); }
+.koi-lib .koi-lib-sizebtn[aria-pressed="true"] { background: #f4efe2; color: #16241c; }
+.koi-lib .koi-lib-meta { color: #cfd9cd; }
+.koi-lib .koi-lib-meta-extra { color: #b9c9ba; }
+@media (max-width: 899px) {
+  .koi-lib-mainhead { flex-direction: column; align-items: flex-start; gap: 3px; padding: 2px 0 8px; }
+  .koi-lib-mainh { font-size: 15px; text-transform: none; letter-spacing: .01em; }
+  .koi-lib-mainm { font-size: 11px; }
+}
+/* ── a wide screen gets the whole specialty list down the side ──────────── */
+@media (min-width: 900px) {
+  .koi-lib-body { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 30px; align-items: start; }
+  .koi-lib-side { display: block; position: sticky; top: 12px; align-self: start; max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; padding: 4px 0 16px; }
+  .koi-lib-specs { flex-direction: column; gap: 0; overflow: visible; padding: 12px 0 0; border-top: 1px solid #e7e0d1; }
+  .koi-lib-specs::before { content: "Specialties"; display: block; margin: 0 0 6px; font: 700 9px/1 var(--lib-sans); letter-spacing: .2em; text-transform: uppercase; color: #8a6a2c; }
+  .koi-spec { display: flex; align-items: baseline; gap: 8px; width: 100%; border-radius: 0; border-bottom: 1px solid #efe8d9; background: none; padding: 9px 8px; text-align: left; }
+  .koi-spec span { flex: 1 1 auto; min-width: 0; }
+  .koi-spec em { flex: 0 0 auto; }
+  .koi-spec.is-on { background: #efe8d9; color: #1c4232; box-shadow: inset 3px 0 0 #c08a2e; }
+}
+.koi-lib-search::placeholder { color: #cfd9cd; opacity: 1; }
+
+/* on a phone the filter button already names the filter, so the head keeps only the count */
+@media (max-width: 899px) { .koi-lib-mainh { display: none; } .koi-lib-mainhead { padding-top: 4px; } }
