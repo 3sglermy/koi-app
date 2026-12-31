@@ -1139,7 +1139,8 @@ body { background: #f6f1e7; }
   .koi-note-acts { gap: 8px; }
   .koi-note-actsmeta { flex: 1 1 100%; order: 3; }
   .koi-lib-secbody { padding-left: 26px; }
-  .koi-lib-secp { display: none; }
+  /* the folded row keeps its highlighted line on a phone: the colour is the point */
+  .koi-lib-secp { display: block; grid-column: 2; grid-row: 2; font-size: 11.5px; margin-top: 3px; }
   .koi-lib-foot { flex-direction: column; gap: 10px; }
   .koi-lib-footbtn.is-next { text-align: left; }
 }
