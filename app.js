@@ -32,10 +32,17 @@
      accepts the notes from the extension when this device has none */
   function seedListener() {
     if (!EMBED) return;
+    var seeded = false;
+    var announce = function () {
+      try { parent.postMessage({ type: "koi-notes-ready", hasNotes: (window.__KOI_NOTES || []).length > 0, count: (window.__KOI_NOTES || []).length }, "*"); } catch (e) {}
+    };
     window.addEventListener("message", function (e) {
       if (!/^chrome-extension:\/\//.test(String(e.origin || ""))) return;
       var d = e.data;
+      /* the extension may have missed the first announcement; it asks again */
+      if (d && d.type === "koi-notes-ping") { if (!seeded) announce(); return; }
       if (!d || d.type !== "koi-notes-seed" || typeof d.text !== "string") return;
+      seeded = true;
       var parsed = null;
       try { parsed = JSON.parse(d.text); } catch (err) { return; }
       var list = parsed && Array.isArray(parsed.notes) ? parsed.notes : Array.isArray(parsed) ? parsed : null;
@@ -45,12 +52,15 @@
         return window.KoiStore.get("notesText");
       }).then(function (back) {
         if (!back || typeof back.text !== "string" || back.text.length !== rec.text.length) throw new Error("short write");
-        location.reload();
+        try { parent.postMessage({ type: "koi-notes-seed-ack", count: rec.count }, "*"); } catch (err) {}
+        setTimeout(function () { location.reload(); }, 200);
       }).catch(function () {
         try { parent.postMessage({ type: "koi-notes-seed-failed" }, "*"); } catch (err) {}
       });
     });
-    try { parent.postMessage({ type: "koi-notes-ready", hasNotes: (window.__KOI_NOTES || []).length > 0, count: (window.__KOI_NOTES || []).length }, "*"); } catch (e) {}
+    announce();
+    /* if the extension's listener was not attached yet when we announced, say it again */
+    [1200, 3500].forEach(function (ms) { setTimeout(function () { if (!seeded) announce(); }, ms); });
   }
   var marks = store("koi.off.marks.v1", {});
   var hist = [];
