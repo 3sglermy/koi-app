@@ -1791,3 +1791,6 @@ body { background: #f7f3ea; }
   box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .7);
 }
 .koi-import-state.is-bad { background: #7a2414; color: #fff6f2; }
+
+/* the library can hold 1,500 rows; only the ones on screen need laying out */
+.koi-lrow { content-visibility: auto; contain-intrinsic-size: auto 46px; }

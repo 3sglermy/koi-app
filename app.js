@@ -1275,7 +1275,11 @@
 
     function markClear() { searchWrap.classList.toggle("is-empty", !input.value); }
     markClear();
-    input.addEventListener("input", function () { LIB.q = input.value; libSave(); markClear(); paint(); });
+    /* typing used to rebuild every row on each keystroke: 1,573 rows of DOM per
+       letter. The field stays instant and the list catches up once typing pauses */
+    var paintTimer = 0;
+    function paintSoon() { clearTimeout(paintTimer); paintTimer = setTimeout(function () { libSave(); paint(); }, 110); }
+    input.addEventListener("input", function () { LIB.q = input.value; markClear(); paintSoon(); });
     clear.addEventListener("click", function () { LIB.q = ""; input.value = ""; markClear(); paint(); input.focus(); });
     input.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && input.value) { e.stopPropagation(); LIB.q = ""; input.value = ""; markClear(); paint(); }
