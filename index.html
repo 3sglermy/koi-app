@@ -8,7 +8,7 @@
 <title>Quesmed, offline</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=2026-12-31T1205">
+<link rel="stylesheet" href="./style.css?v=2026-12-31T1210">
 </head>
 <body>
 <div class="koi-wrap koi">
@@ -382,12 +382,39 @@ var KoiZip = (function () {
     });
   }
   window.KoiStore = { get: get, put: put, readBankFile: KoiZip.readBankFile };
+  /* the bank arrives as one gzip blob in base64; decoding that on every launch
+     costs most of a second on a laptop and several on a phone, so the decoded
+     text is kept once and read straight from storage after that */
+  function bankText(b) {
+    if (!b) return Promise.resolve('');
+    if (typeof b.bankText === 'string' && b.bankText) return Promise.resolve(b.bankText);
+    if (typeof b.bank !== 'string' || !b.bank) return Promise.resolve('');
+    var bytes;
+    try {
+      var bin = atob(b.bank);
+      bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    } catch (e) { return Promise.resolve(''); }
+    var stream;
+    try { stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')); }
+    catch (e) { return Promise.resolve(''); }
+    return new Response(stream).text().then(function (text) {
+      if (text) put('bankText', text).catch(function () {});
+      return text;
+    }).catch(function () { return ''; });
+  }
   function boot(b) {
     window.__KOI_IMAGES = b.images;
     window.__KOI_REFERENCE = b.reference || [];
-    var holder = document.createElement('script');
-    holder.id = 'koi-bank'; holder.type = 'text/plain'; holder.textContent = b.bank;
-    document.body.appendChild(holder);
+    get('bankText').then(function (t) {
+      if (typeof t === 'string' && t) return t;
+      return bankText(b);
+    }).catch(function () { return bankText(b); }).then(function (text) {
+    if (text) {
+      var holder = document.createElement('script');
+      holder.id = 'koi-bank'; holder.type = 'text/plain'; holder.textContent = text;
+      document.body.appendChild(holder);
+    }
     var s = document.createElement('script');
     s.src = './app.js?v=' + BUILD;
     s.onload = function () { document.dispatchEvent(new Event('DOMContentLoaded')); };
@@ -409,6 +436,7 @@ var KoiZip = (function () {
         try { var raw = localStorage.getItem('koi.off.notes.v1'); if (raw) window.__KOI_NOTES = (JSON.parse(raw) || {}).notes || []; } catch (e) {}
       });
     }).catch(function () {}).then(go, go);
+    });
   }
   function showImport(msg) {
     var box = document.getElementById('import');
@@ -445,7 +473,7 @@ var KoiZip = (function () {
     if (b && b.bank) { boot(b); } else { showImport(); }
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-31T1205';
+  var BUILD = '2026-12-31T1210';
   /* the stylesheet carries the same stamp as the script, so a new shell
      never runs against a stylesheet the service worker kept from before */
   var cssLink = document.querySelector('link[rel="stylesheet"][href*="style.css"]');
