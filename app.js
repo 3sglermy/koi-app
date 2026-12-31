@@ -1173,10 +1173,12 @@
       armFeed();
     }
 
-    input.addEventListener("input", function () { LIB.q = input.value; libSave(); paint(); });
-    clear.addEventListener("click", function () { LIB.q = ""; input.value = ""; paint(); input.focus(); });
+    function markClear() { searchWrap.classList.toggle("is-empty", !input.value); }
+    markClear();
+    input.addEventListener("input", function () { LIB.q = input.value; libSave(); markClear(); paint(); });
+    clear.addEventListener("click", function () { LIB.q = ""; input.value = ""; markClear(); paint(); input.focus(); });
     input.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && input.value) { e.stopPropagation(); LIB.q = ""; input.value = ""; paint(); }
+      if (e.key === "Escape" && input.value) { e.stopPropagation(); LIB.q = ""; input.value = ""; markClear(); paint(); }
     });
     if (state.unkey) { state.unkey(); state.unkey = null; }
     var onKey = function (e) {
@@ -1401,6 +1403,17 @@
     }
     cols.appendChild(rail);
     panel.appendChild(cols);
+    /* the way to practise rides under the scrolling body, so it is always in
+       reach on a phone and can never cover a row */
+    if (cards.length) {
+      var cta = el("div", "koi-note-cta");
+      var ctaBtn = el("button", "koi-note-practise", "Practise " + (cards.length === 1 ? "the question" : cards.length + " questions"));
+      ctaBtn.type = "button";
+      ctaBtn.addEventListener("click", function () { practiseNote(slug); });
+      cta.appendChild(ctaBtn);
+      cta.appendChild(el("p", "koi-note-ctameta", right + " right · " + wrong + " wrong"));
+      panel.appendChild(cta);
+    }
 
     function jumpTo(i, focus) {
       var d = document.getElementById("koi-sec-" + i);
