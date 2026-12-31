@@ -8,7 +8,7 @@
 <title>Quesmed, offline</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=2026-12-31T1230">
+<link rel="stylesheet" href="./style.css?v=2026-12-31T1310">
 </head>
 <body>
 <div class="koi-wrap koi">
@@ -473,14 +473,20 @@ var KoiZip = (function () {
     if (b && b.bank) { boot(b); } else { showImport(); }
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-31T1230';
+  var BUILD = '2026-12-31T1310';
   /* the stylesheet carries the same stamp as the script, so a new shell
      never runs against a stylesheet the service worker kept from before */
   var cssLink = document.querySelector('link[rel="stylesheet"][href*="style.css"]');
   if (cssLink) cssLink.href = './style.css?v=' + BUILD;
   function checkBuild() {
     fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
-      if (v && v.build && v.build !== BUILD) location.replace('./?v=' + encodeURIComponent(v.build));
+      if (v && v.build && v.build !== BUILD) {
+        /* keep the popup's view=library&embed=1: dropping it is what left the
+           framed library without its seed listener after a deploy */
+        var q = new URLSearchParams(location.search);
+        q.set('v', v.build);
+        location.replace('./?' + q.toString());
+      }
     }).catch(function () {});
   }
 
@@ -506,3 +512,4 @@ var KoiZip = (function () {
 </script>
 </body>
 </html>
+
