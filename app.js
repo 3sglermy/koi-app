@@ -247,6 +247,16 @@
     }
     return blocks;
   }
+  /* a highlight earns a colour from what it says: management and doses green, investigations
+     blue, warnings red, everything else the sheet's yellow learning point */
+  function hlKind(raw) {
+    var s = " " + String(raw || "").toLowerCase().replace(/\s+/g, " ") + " ";
+    if (/\b(never|avoid|do not|don't|must not|must be|contraindicat\w*|red flag|urgent|immediate\w*|life-?threat\w*|fatal|emergenc\w*|caution|beware|danger\w*|warning|toxic\w*|arrest)\b/.test(s)) return "warn";
+    if (/\d+(\.\d+)?\s*(mg|mcg|g|ml|l|mmol|mol|units?|iu|%|hours?|hrs?|minutes?|mins?|days?|weeks?|months?)\b/.test(s)
+      || /\b(first[- ]line|second[- ]line|give|start|prescrib\w*|refer|admit|discharge|surgery|surgical|procedure|iv|im|oral|inhaled|nebulis\w*|infusion|dose|regimen|treat\w*|manag\w*)\b/.test(s)) return "mgmt";
+    if (/\b(ct|mri|x-?ray|radiograph\w*|ultrasound|ecg|ekg|echo\w*|bloods?|fbc|u&e|crp|lfts|troponin|abg|vbg|cultures?|biopsy|biopsies|score|criteria|wells|curb-?65|news2?|peak flow|spirometry|serology|urinalysis|swab|screen\w*|test|tests|investigat\w*|monitor\w*)\b/.test(s)) return "inv";
+    return "key";
+  }
   /* one run of text, wrapped so a caret inside it can be mapped back to a character offset */
   function emitRun(parent, text, s0, markList, inline, rich) {
     var span = el("span", "koi-run");
@@ -257,18 +267,18 @@
       .map(function (m) { return [Math.max(0, m[0] - s0), Math.min(len, m[1] - s0), m[2]]; })
       .sort(function (a, b) { return a[0] - b[0]; });
     function fmt(node, t) {
-      /* the notes nest markers (==**levetiracetam 60 mg/kg**==), so formatting recurses
-         inside a highlight or an underline */
       var re2 = rich
-        ? /\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*|==([^=]+)==|\+\+([^+]+)\+\+/g
+        ? /~~([^~]+)~~|==([^=]+)==|\+\+([^+]+)\+\+|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*/g
         : /\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*/g;
       var last2 = 0, m2, kid;
       while ((m2 = re2.exec(t))) {
         if (m2.index > last2) node.appendChild(document.createTextNode(t.slice(last2, m2.index)));
-        if (m2[1] || m2[2]) kid = el("strong", null, m2[1] || m2[2]);
-        else if (m2[3]) kid = el("em", null, m2[3]);
-        else if (m2[4]) { kid = el("mark", "koi-md-hl"); fmt(kid, m2[4]); }
+        if (m2[1]) { kid = el("s", "koi-md-strike"); kid.appendChild(document.createTextNode(m2[1])); }
+        else if (m2[2]) { kid = el("mark", "koi-md-hl is-" + hlKind(m2[2])); fmt(kid, m2[2]); }
+        else if (m2[3]) { kid = el("strong", "koi-md-s"); fmt(kid, m2[3]); }
+        else if (m2[4]) { kid = el("strong", "koi-md-b"); fmt(kid, m2[4]); }
         else if (m2[5]) { kid = el("u", "koi-md-u"); fmt(kid, m2[5]); }
+        else if (m2[6]) { kid = el("em", "koi-md-i"); fmt(kid, m2[6]); }
         if (kid) node.appendChild(kid);
         last2 = re2.lastIndex;
       }
@@ -277,22 +287,6 @@
     function plain(t) {
       if (!inline) { if (t) span.appendChild(document.createTextNode(t)); return; }
       fmt(span, t);
-      return;
-      var rest = t, last = 0, mm;
-      /* the notes also carry ==highlight== and ++underline++; the bank's own text does not,
-         and "++" turns up in stems as Ca++, so those two only apply to note text (rich) */
-      var re = rich
-        ? /\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*|==([^=]+)==|\+\+([^+]+)\+\+/g
-        : /\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\n]+)\*/g;
-      while ((mm = re.exec(rest))) {
-        if (mm.index > last) span.appendChild(document.createTextNode(rest.slice(last, mm.index)));
-        if (mm[1] || mm[2]) span.appendChild(el("strong", null, mm[1] || mm[2]));
-        else if (mm[3]) span.appendChild(el("em", null, mm[3]));
-        else if (mm[4]) span.appendChild(el("mark", "koi-md-hl", mm[4]));
-        else if (mm[5]) span.appendChild(el("u", "koi-md-u", mm[5]));
-        last = re.lastIndex;
-      }
-      if (last < rest.length) span.appendChild(document.createTextNode(rest.slice(last)));
     }
     hits.forEach(function (h) {
       if (h[0] > cur) plain(text.slice(cur, h[0]));
@@ -1278,6 +1272,14 @@
     var cols = el("div", "koi-note-cols");
     var body = el("div", "koi-note-scroll");
     cols.appendChild(body);
+
+    var hkey = el("p", "koi-note-key");
+    hkey.appendChild(document.createTextNode("Highlights: "));
+    [["key", "key fact"], ["inv", "investigation"], ["mgmt", "management"], ["warn", "warning"]].forEach(function (k, i) {
+      if (i) hkey.appendChild(document.createTextNode(" · "));
+      hkey.appendChild(el("mark", "koi-md-hl is-" + k[0], k[1]));
+    });
+    body.appendChild(hkey);
 
     if (n.summary) {
       var sumBox = el("div", "koi-note-sum");
