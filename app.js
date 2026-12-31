@@ -736,6 +736,60 @@
     var cut = t.slice(0, 110);
     return cut.slice(0, Math.max(40, cut.lastIndexOf(" "))) + "…";
   }
+  /* the folded row shows the line that carries a highlight, markers kept, so a
+     note's colour is on screen before any section is opened */
+  function balanceMarks(str) {
+    var out = String(str || "");
+    ["==", "++", "~~", "**", "__"].forEach(function (m) {
+      var parts = out.split(m);
+      if (parts.length % 2 === 0) out = parts.slice(0, parts.length - 1).join(m);
+    });
+    return out;
+  }
+  function libPreviewMarked(text) {
+    var raw = String(text || "").replace(/```[\s\S]*?```/g, " ").replace(/\r/g, "");
+    var hit = raw.match(/==[^=]+==|\+\+[^+]+\+\+/);
+    var t = "";
+    if (hit) {
+      var at = raw.indexOf(hit[0]), from = 0, to = raw.length, i, j;
+      for (i = at; i > 0; i--) {
+        if (raw.charAt(i - 1) === "\n" && raw.charAt(i - 2) === "\n") { from = i; break; }
+        if (raw.charAt(i - 1) === "." && /\s/.test(raw.charAt(i))) { from = i; break; }
+      }
+      for (j = at + hit[0].length; j < raw.length; j++) {
+        if (raw.charAt(j) === "." && (j + 1 >= raw.length || /\s/.test(raw.charAt(j + 1)))) { to = j + 1; break; }
+        if (raw.charAt(j) === "\n" && raw.charAt(j + 1) === "\n") { to = j; break; }
+      }
+      t = raw.slice(from, to);
+    } else {
+      var lines = raw.split("\n");
+      for (var k = 0; k < lines.length; k++) { if (lines[k].trim()) { t = lines[k]; break; } }
+      if (!t) t = raw;
+    }
+    t = t
+      .replace(/^#{1,6}\s*/gm, "")
+      .replace(/^\s*[-*+]\s+/gm, "")
+      .replace(/^\s*\d+[.)]\s+/gm, "")
+      .replace(/[|`]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (t.length > 120) {
+      var inner = t.match(/==[^=]+==|\+\+[^+]+\+\+/);
+      if (inner && inner.index > 40) {
+        var back = t.lastIndexOf(" ", Math.max(0, inner.index - 34));
+        if (back > 0) t = "…" + t.slice(back + 1);
+        inner = t.match(/==[^=]+==|\+\+[^+]+\+\+/);
+      }
+      if (t.length > 120) {
+        if (inner && inner.index + inner[0].length <= 170) t = t.slice(0, inner.index + inner[0].length) + "…";
+        else {
+          var cut = t.slice(0, 120);
+          t = cut.slice(0, Math.max(50, cut.lastIndexOf(" "))) + "…";
+        }
+      }
+    }
+    return balanceMarks(t);
+  }
   function libMatch(text, q) {
     var frag = document.createDocumentFragment();
     var needle = String(q || "").toLowerCase(), hay = String(text || "").toLowerCase();
@@ -949,7 +1003,9 @@
     var lmeta = el("p", "koi-lib-meta");
     lmeta.appendChild(document.createTextNode(NOTES.length + " conditions"));
     lmeta.appendChild(el("span", "koi-lib-meta-extra", " · " + libSectionCount().toLocaleString("en-GB") + " sections"));
+    lmeta.appendChild(el("span", "koi-lib-meta-extra", " · " + libHighlightCount().toLocaleString("en-GB") + " highlights"));
     lmeta.appendChild(document.createTextNode(" · Quesmed base with our corrections, not clinician-reviewed"));
+    if (KOI_BUILD) lmeta.appendChild(el("span", "koi-lib-meta-extra", " · build " + KOI_BUILD));
     titles.appendChild(lmeta);
     top.appendChild(back);
     top.appendChild(titles);
@@ -1193,6 +1249,24 @@
     NOTES.forEach(function (x) { n += (x.sections || []).length; });
     return n;
   }
+  var hlCount = null;
+  function libHighlightCount() {
+    if (hlCount !== null) return hlCount;
+    var n = 0;
+    NOTES.forEach(function (x) {
+      (x.sections || []).forEach(function (sec) {
+        var t = sec.body_markdown || "";
+        n += (t.match(/==[^=]+==/g) || []).length + (t.match(/\+\+[^+]+\+\+/g) || []).length;
+      });
+    });
+    hlCount = n;
+    return n;
+  }
+  var KOI_BUILD = (function () {
+    var sc = document.querySelector('script[src*="app.js"]');
+    var m = sc && sc.getAttribute("src").match(/[?&]v=([^&]+)/);
+    return m ? m[1] : "";
+  })();
 
   function openNote(slug, fromKey) {
     state.note = slug;
@@ -1298,8 +1372,9 @@
     });
     if (secs.length > 1) body.appendChild(toc);
 
+    var det = null;
     if (cards.length) {
-      var det = document.createElement("details");
+      det = document.createElement("details");
       det.className = "koi-note-qlist";
       det.open = true;
       var dsum = document.createElement("summary");
@@ -1318,7 +1393,6 @@
         dl.appendChild(row);
       });
       det.appendChild(dl);
-      body.appendChild(det);
     }
 
     var secEls = [];
@@ -1332,7 +1406,9 @@
       sum.appendChild(el("span", "koi-lib-secn", String(i + 1)));
       var tt = el("span", "koi-lib-sect", sec.heading);
       sum.appendChild(tt);
-      sum.appendChild(el("span", "koi-lib-secp", libPreview(sec.body_markdown)));
+      var pv = el("span", "koi-lib-secp");
+      emitRun(pv, libPreviewMarked(sec.body_markdown), 0, null, true, true);
+      sum.appendChild(pv);
       d.appendChild(sum);
       var inner = el("div", "koi-lib-secbody");
       if (/^flowchart\b/i.test(String(sec.heading || "").trim())) renderOutlineFlow(inner, sec.body_markdown || "");
@@ -1359,6 +1435,7 @@
       secEls.push(d);
     });
     body.appendChild(ol);
+    if (det) body.appendChild(det);
 
     var foot = el("div", "koi-lib-foot");
     if (at > 0) {
