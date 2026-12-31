@@ -989,12 +989,23 @@
     order.sort();
     var nav = el("nav", "koi-lib-specs");
     nav.setAttribute("aria-label", "Specialties");
+    var specBtns = [];
+    function markSpec() {
+      specBtns.forEach(function (b) {
+        var on = (b.getAttribute("data-spec") || "") === (LIB.spec || "");
+        b.classList.toggle("is-on", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      if (filterName) filterName.textContent = LIB.spec || "All conditions";
+    }
     var allBtn = el("button", "koi-spec" + (!LIB.spec ? " is-on" : ""));
+    allBtn.setAttribute("data-spec", "");
     allBtn.type = "button";
     allBtn.appendChild(el("span", null, "All conditions"));
     allBtn.appendChild(el("em", null, String(NOTES.length)));
     allBtn.setAttribute("aria-pressed", String(!LIB.spec));
-    allBtn.addEventListener("click", function () { LIB.spec = ""; libSave(); paint(); });
+    allBtn.addEventListener("click", function () { LIB.spec = ""; libSave(); markSpec(); paint(); });
+    specBtns.push(allBtn);
     nav.appendChild(allBtn);
     order.forEach(function (g) {
       var b = el("button", "koi-spec" + (LIB.spec === g ? " is-on" : ""));
@@ -1002,7 +1013,9 @@
       b.appendChild(el("span", null, g));
       b.appendChild(el("em", null, String(specs[g])));
       b.setAttribute("aria-pressed", String(LIB.spec === g));
-      b.addEventListener("click", function () { LIB.spec = g; libSave(); paint(); });
+      b.setAttribute("data-spec", g);
+      b.addEventListener("click", function () { LIB.spec = g; libSave(); markSpec(); paint(); });
+      specBtns.push(b);
       nav.appendChild(b);
     });
     side.appendChild(nav);
@@ -1022,7 +1035,7 @@
       var stat = order.map(function (g) {
         return { name: g, count: specs[g], notes: libNotes().filter(function (n) { return (n.specialty || "Other") === g; }) };
       });
-      openSpecSheet({ stats: stat, total: NOTES.length, allNotes: libNotes(), current: LIB.spec, onPick: function (name) { LIB.spec = name; libSave(); paint(); }, returnTo: filterBtn });
+      openSpecSheet({ stats: stat, total: NOTES.length, allNotes: libNotes(), current: LIB.spec, onPick: function (name) { LIB.spec = name; libSave(); markSpec(); paint(); }, returnTo: filterBtn });
     });
     var head = el("div", "koi-lib-mainhead");
     var headTitle = el("h2", "koi-lib-mainh", "");
@@ -1122,7 +1135,7 @@
       var notes = libNotes();
       listBox.classList.toggle("is-grouped", !q);
       headTitle.textContent = LIB.spec || (q ? "Search results" : "All conditions");
-      filterName.textContent = LIB.spec || "All conditions";
+      markSpec();
       filterCount.textContent = String(LIB.spec ? (specs[LIB.spec] || 0) : NOTES.length);
       if (q || LIB.spec) {
         listBox.classList.remove("is-grouped");
@@ -1485,10 +1498,20 @@
       var row = el("div", "koi-row");
       row.appendChild(el("span", "koi-label", label));
       var group = el("div", "koi-seg");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", label);
+      var btns = [];
       options.forEach(function (o) {
         var b = el("button", "koi-segbtn" + (o[0] === value ? " is-on" : ""), o[1]);
         b.type = "button";
-        b.addEventListener("click", function () { onPick(o[0]); });
+        b.setAttribute("aria-pressed", String(o[0] === value));
+        b.addEventListener("click", function () {
+          /* the tap shows at once: the whole group moves before the screen is
+             rebuilt, so a slow redraw can never leave the old tab dark */
+          btns.forEach(function (x) { x.classList.toggle("is-on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+          onPick(o[0]);
+        });
+        btns.push(b);
         group.appendChild(b);
       });
       row.appendChild(group);
