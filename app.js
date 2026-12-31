@@ -1797,6 +1797,17 @@
     line.appendChild(el("span", "koi-progress-sub", " · " + doneCount + " of " + state.cards.length + " done"));
     top.appendChild(line);
     var headBtns = el("div", "koi-head-btns");
+    /* out of a running session and back to the settings, to pick a different set.
+       Answers already given are saved as they are chosen, so nothing is lost. */
+    var endBtn = el("button", "koi-sheet-open", "End session");
+    endBtn.type = "button";
+    endBtn.setAttribute("data-fk", "end-session");
+    endBtn.addEventListener("click", function () {
+      view = "settings"; save("koi.off.view.v1", view);
+      render();
+      window.scrollTo(0, 0);
+    });
+    headBtns.appendChild(endBtn);
     if (noteCount()) {
       var notesBtn = el("button", "koi-sheet-open", "Library");
       notesBtn.type = "button";
