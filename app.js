@@ -1035,7 +1035,7 @@
     var nmeta = el("p", "koi-note-meta");
     nmeta.appendChild(document.createTextNode((n.sections || []).length + " sections"));
     if (n.checked_date) nmeta.appendChild(el("span", "koi-note-date", " · sources checked " + n.checked_date));
-    nmeta.appendChild(el("span", "koi-note-badge", "not clinician-reviewed"));
+    nmeta.appendChild(el("span", "koi-note-badge", "Quesmed base with our corrections; corrections not clinician-reviewed"));
     head.appendChild(nmeta);
 
     var cards = cardsForNote(slug), sets = histSets();
@@ -1764,3 +1764,4 @@
 
   document.addEventListener("DOMContentLoaded", start);
 })();
+
