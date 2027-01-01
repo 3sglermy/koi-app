@@ -847,22 +847,47 @@
   /* Which note a card belongs to, worked out once for the whole bank: the same
      rule the reader already uses after an answer, narrowed to the candidates
      whose first word appears in the stem so 1,700 cards stay quick. */
+  var joinState = null;
+  function joinInit() {
+    if (joinState) return joinState;
+    joinState = { i: 0, map: {}, bySlug: {}, done: false, timer: 0 };
+    return joinState;
+  }
+  /* the join is the same work either way; done in slices so it never lands as one
+     long task. Anything that needs the answer immediately finishes the remainder */
+  function joinSlice(budget) {
+    var st = joinInit();
+    if (st.done) return st;
+    var end = Math.min(BANK.length, st.i + budget);
+    for (; st.i < end; st.i++) {
+      var card = BANK[st.i], note = null;
+      try { note = noteFor(card); } catch (e) { note = null; }
+      st.map[card.id] = note;
+      if (note && note.slug) (st.bySlug[note.slug] || (st.bySlug[note.slug] = [])).push(card);
+    }
+    if (st.i >= BANK.length) { st.done = true; cardNoteCache = st.map; cardsBySlug = st.bySlug; }
+    return st;
+  }
   function buildCardNoteCache() {
     if (cardNoteCache) return cardNoteCache;
-    var map = {}, bySlug = {};
-    /* one matcher, so the count under a question can never disagree with the note
-       that question actually opens; a card that throws on its own must not take the
-       whole cache down with it. The slug index is built in the same pass so opening a
-       note never rescans the whole bank */
-    for (var i = 0; i < BANK.length; i++) {
-      var n = null;
-      try { n = noteFor(BANK[i]); } catch (e) { n = null; }
-      map[BANK[i].id] = n;
-      if (n && n.slug) (bySlug[n.slug] || (bySlug[n.slug] = [])).push(BANK[i]);
-    }
-    cardNoteCache = map;
-    cardsBySlug = bySlug;
+    var st = joinInit();
+    while (!st.done) joinSlice(2000);
     return cardNoteCache;
+  }
+  function startCardNoteJoin() {
+    var st = joinInit();
+    if (st.done || st.timer) return;
+    st.timer = setTimeout(function tick() {
+      st.timer = 0;
+      joinSlice(600);
+      if (!st.done) st.timer = setTimeout(tick, 40);
+    }, 200);
+  }
+  function benchJoin() {
+    cardNoteCache = null; cardsBySlug = null; joinState = null;
+    var t0 = performance.now();
+    buildCardNoteCache();
+    return Math.round(performance.now() - t0);
   }
   function noteForCard(card) {
     if (!card) return null;
@@ -2342,7 +2367,7 @@
     BANK = tagBank(JSON.parse(text));
     /* the library join for the whole bank costs about a second: do it once, in the
        background, so the first review never pays for it on a click */
-    setTimeout(function () { try { if (NOTES.length) buildCardNoteCache(); } catch (e) {} }, 1500);
+    setTimeout(function () { try { if (NOTES.length) startCardNoteJoin(); } catch (e) {} }, 600);
     if (filters.cond && !noteBySlug(filters.cond)) { filters.cond = null; save("koi.off.filters.v1", filters); }
     var ld = document.getElementById("loading");
     if (ld) ld.remove();
@@ -2351,6 +2376,7 @@
   function start() {
     seedListener();
     refreshNotes();
+    window.__koiJoinBench = benchJoin;
     window.__koiLibDebug = function (id) {
       var out = { notes: NOTES.length, keys: noteKeys ? noteKeys.length : -1,
                   cache: cardNoteCache ? Object.keys(cardNoteCache).length : -1, cards: BANK.length };
