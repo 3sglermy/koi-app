@@ -1797,3 +1797,64 @@ body { background: #f7f3ea; }
 
 /* the library can hold 1,500 rows; only the ones on screen need laying out */
 .koi-lrow { content-visibility: auto; contain-intrinsic-size: auto 46px; }
+
+/* ---- review additions: the library under the explanations, and crossing out ---- */
+.koi-lib-inline {
+  margin: 18px 0 4px;
+  border-top: 1px solid rgba(0, 0, 0, .12);
+  padding-top: 14px;
+}
+.koi-lib-inline-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.koi-lib-inline-k {
+  font: 600 10.5px/1 var(--sans, system-ui, sans-serif);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: #6b6a62;
+}
+.koi-lib-inline-t { font: 600 15px/1.25 var(--serif, Georgia, serif); color: #1d2a24; }
+.koi-lib-inline-m { font: 500 11.5px/1 var(--sans, system-ui, sans-serif); color: #6b6a62; }
+.koi-lib-inline-sec {
+  border: 1px solid rgba(0, 0, 0, .1);
+  border-radius: 10px;
+  background: #fffdf8;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+.koi-lib-inline-sec > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 9px 12px;
+  font: 600 12.5px/1.3 var(--sans, system-ui, sans-serif);
+  color: #1d2a24;
+}
+.koi-lib-inline-sec > summary::-webkit-details-marker { display: none; }
+.koi-lib-inline-sec > summary::after { content: "+"; float: right; opacity: .45; }
+.koi-lib-inline-sec[open] > summary::after { content: "\2212"; }
+.koi-lib-inline-body {
+  padding: 2px 12px 12px;
+  font: 400 13.5px/1.55 var(--serif, Georgia, serif);
+  color: #2b2b26;
+}
+.koi-lib-inline-empty { font: 400 12.5px/1.4 var(--sans, system-ui, sans-serif); color: #6b6a62; }
+
+.koi-cross {
+  margin-left: auto;
+  padding-left: 10px;
+  font: 500 10px/1 var(--sans, system-ui, sans-serif);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #8a897f;
+  opacity: 0;
+  transition: opacity .15s ease;
+  white-space: nowrap;
+}
+.koi-opt:hover .koi-cross, .koi-opt:focus-visible .koi-cross, .koi-opt.is-crossed .koi-cross { opacity: 1; }
+.koi-opt.is-crossed .koi-opt-text { text-decoration: line-through; text-decoration-thickness: 1.5px; opacity: .5; }
+.koi-opt.is-crossed .koi-key { opacity: .5; }
+@media (hover: none) { .koi-cross { display: none; } }
