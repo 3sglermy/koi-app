@@ -2252,14 +2252,19 @@
   function start() {
     seedListener();
     refreshNotes();
-    window.__koiLibDebug = function () {
+    window.__koiLibDebug = function (id) {
       var out = { notes: NOTES.length, keys: noteKeys ? noteKeys.length : -1,
-                  cache: cardNoteCache ? Object.keys(cardNoteCache).length : -1 };
+                  cache: cardNoteCache ? Object.keys(cardNoteCache).length : -1, cards: BANK.length };
+      var c = null;
+      if (id) { for (var i = 0; i < BANK.length; i++) if (BANK[i].id === id) { c = BANK[i]; break; } }
+      else c = BANK[0];
       try {
-        var c = BANK[0];
         out.card = c ? c.id : null;
-        out.direct = c ? (noteFor(c) || {}).condition || "null" : null;
+        out.sp = c ? c.sp : null;
+        out.stem = c ? String(c.q).replace(/\s+/g, " ").slice(0, 70) : null;
+        out.direct = c ? ((noteFor(c) || {}).condition || "null") : null;
         out.cached = (c && cardNoteCache) ? ((cardNoteCache[c.id] || {}).condition || "null") : null;
+        out.perCard = c ? ((noteForCard(c) || {}).condition || "null") : null;
       } catch (e) { out.err = e.message; }
       return out;
     };
