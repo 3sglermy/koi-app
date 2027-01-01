@@ -1715,7 +1715,7 @@
       return row;
     }
 
-    wrap.appendChild(seg("Sub-bank", [["any", "All " + BANK.length.toLocaleString("en-GB")], ["clinical", "Clinical"], ["preclinical", "Preclinical"], ["datainterpretation", "Data"]], filters.sec, function (v) {
+    wrap.appendChild(seg("Sub-bank", [["any", "All " + BANK.length.toLocaleString("en-GB")], ["clinical", "Clinical " + subCount("clinical").toLocaleString("en-GB")], ["preclinical", "Preclinical " + subCount("preclinical").toLocaleString("en-GB")], ["datainterpretation", "Data " + subCount("datainterpretation").toLocaleString("en-GB")]], filters.sec, function (v) {
       filters.sec = v; filters.topics = []; save("koi.off.filters.v1", filters); render();
     }));
     wrap.appendChild(seg("Status", [["any", "Any"], ["new", "New"], ["wrong", "Got wrong"], ["right", "Got right"]], filters.status, function (v) {
@@ -1739,7 +1739,7 @@
     tRow.appendChild(el("span", "koi-label", "Topics"));
     var box = el("div", "koi-chips");
     var topics = topicList(filters.sec);
-    var all = el("button", "koi-chip" + (!filters.topics.length ? " is-on" : ""), "All topics " + BANK.length.toLocaleString("en-GB"));
+    var all = el("button", "koi-chip" + (!filters.topics.length ? " is-on" : ""), "All topics " + subCount(filters.sec).toLocaleString("en-GB"));
     all.type = "button";
     all.addEventListener("click", function () { filters.topics = []; save("koi.off.filters.v1", filters); render(); });
     box.appendChild(all);
@@ -2167,8 +2167,30 @@
     if (state.note) renderNote(root, state.note);
   }
 
+  /* Quesmed's export has no sub-bank field: every card carries only a specialty.
+     The AKT paper splits into basic science, clinical and data interpretation, so
+     that split is derived here from the specialty the export does carry. The lists
+     are exhaustive over the 51 specialties in the bank; anything unlisted is clinical. */
+  var SUB_PRE = ["Biochemistry","CVS Physiology","Embryology","Endocrine Physiology","GI Physiology","Genetics","Immunology","MSK Physiology","Microbiology","Neuroscience","Pathology: Cardio","Pathology: Gastro","Pathology: Neuro","Pathology: Renal","Pathology: Resp","Pharmacology","Renal Physiology","Repro Physiology","Resp Physiology"];
+  var SUB_DATA = ["Clinical Chemistry","ECG Interpretation","Medical Statistics","Radiology"];
+  function subBankOf(c) {
+    if (c && c.sec) return c.sec;
+    var sp = String((c && c.sp) || "");
+    if (SUB_PRE.indexOf(sp) >= 0) return "preclinical";
+    if (SUB_DATA.indexOf(sp) >= 0) return "datainterpretation";
+    return "clinical";
+  }
+  function tagBank(list) {
+    for (var i = 0; i < list.length; i++) { var c = list[i]; if (c && !c.sec) c.sec = subBankOf(c); }
+    return list;
+  }
+  function subCount(sec) {
+    var n = 0;
+    for (var i = 0; i < BANK.length; i++) if (sec === "any" || BANK[i].sec === sec) n++;
+    return n;
+  }
   function bankReady(text) {
-    BANK = JSON.parse(text);
+    BANK = tagBank(JSON.parse(text));
     if (filters.cond && !noteBySlug(filters.cond)) { filters.cond = null; save("koi.off.filters.v1", filters); }
     var ld = document.getElementById("loading");
     if (ld) ld.remove();
