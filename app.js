@@ -668,10 +668,30 @@
     }
     return out;
   }
+  /* a condition named as a comorbidity ("history of hypertension") or inside a
+     negated answer ("no CKD") is not what the card is about */
+  var COMORB_CUES = ["history of", "background of", "known ", "well controlled", "well-controlled", "past medical", "suffers from", "on treatment for", "treated for", "longstanding", "long standing"];
+  var NEGATION_CUES = ["no ", "not ", "never ", "without ", "nil "];
+  function subjectKeys(text, checkNegated) {
+    var list = keysIn(text), out = [];
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i], p = text.indexOf(f.padded);
+      if (p < 0) continue;
+      var before = text.slice(Math.max(0, p - 45), p) + " ", skip = false, j;
+      for (j = 0; j < COMORB_CUES.length; j++) { if (before.indexOf(COMORB_CUES[j]) >= 0) { skip = true; break; } }
+      if (skip) continue;
+      if (checkNegated) {
+        var b2 = text.slice(Math.max(0, p - 10), p) + " ";
+        for (j = 0; j < NEGATION_CUES.length; j++) { if (b2.indexOf(NEGATION_CUES[j]) >= 0) { skip = true; break; } }
+        if (skip) continue;
+      }
+      out.push(f);
+    }
+    return out;
+  }
   function noteFor(card) {
     if (!NOTES.length || !card || !card.q) return null;
     if (!noteKeys) buildNoteIndex();
-    var stem = " " + normText(card.q) + " ";
     var ql = " " + normText(questionLine(card.q)) + " ";
     var ans = " " + normText(card.o && card.o[0] ? card.o[0] : "") + " ";
     var best = null;
@@ -681,23 +701,12 @@
         if (!best || c.tier < best.tier || (c.tier === best.tier && c.len > best.len)) best = c;
       }
     }
-    consider(keysIn(ql), 1);
-    consider(keysIn(ans), 1);
-    consider(keysIn(stem), 2);
-    if (!best && card.o) {
-      var whole = [];
-      card.o.forEach(function (text) {
-        var t = " " + normText(text) + " ";
-        keysIn(t).forEach(function (f) { if (f.padded === t) whole.push(f); });
-      });
-      consider(whole, 3);
-    }
-    if (!best) {
-      var ox = (card.ox && card.ox.length ? card.ox[0] : card.x) || "";
-      var first = String(ox).split(/(?<=[.!?])\s/)[0] || "";
-      var ex = " " + normText(first) + " ";
-      consider(keysIn(ex).filter(function (f) { return f.words >= 2 || f.len >= 12; }), 4);
-    }
+    /* Phase 1: link only when the condition is what the card is about. The
+       question line and the correct answer carry the subject. A condition named
+       as a comorbidity in the vignette, or inside a negated answer ("no CKD"),
+       is not the subject, so it is dropped instead of linked. */
+    consider(subjectKeys(ans, true), 1);
+    consider(subjectKeys(ql, false), 1);
     return best ? noteBySlug(best.slug) : null;
   }
   function noteCount() { return NOTES.length; }
