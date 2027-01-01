@@ -2372,8 +2372,10 @@
     var ld = document.getElementById("loading");
     if (ld) ld.remove();
     render();
+    try { performance.mark("koi:first-render"); } catch (e) {}
   }
   function start() {
+    try { performance.mark("koi:start"); } catch (e) {}
     seedListener();
     refreshNotes();
     window.__koiJoinBench = benchJoin;
