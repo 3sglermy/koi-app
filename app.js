@@ -593,6 +593,16 @@
      A Quesmed base with our corrections on the conditions the bank asks about, kept in a separate
      private file the reader imports. Nothing here comes from the bank. */
   var NOTES = (window.__KOI_NOTES || []).slice();
+  /* Notes can arrive after this script runs - the hosted page reads them from
+     storage in boot.js, and inside the extension the library is seeded by message -
+     so the list has to be re-read, and every index built from it thrown away. */
+  function refreshNotes() {
+    var live = window.__KOI_NOTES || [];
+    if (live.length === NOTES.length && NOTES.length) return false;
+    NOTES = live.slice();
+    noteKeys = null; noteTok = null; cardNoteCache = null;
+    return true;
+  }
   function normText(s) {
     return String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/^\s+|\s+$/g, "");
   }
@@ -760,16 +770,20 @@
      whose first word appears in the stem so 1,700 cards stay quick. */
   function buildCardNoteCache() {
     if (cardNoteCache) return cardNoteCache;
-    cardNoteCache = {};
+    var map = {};
     /* one matcher, so the count under a question can never disagree with the note
-       that question actually opens */
-    for (var i = 0; i < BANK.length; i++) cardNoteCache[BANK[i].id] = noteFor(BANK[i]);
+       that question actually opens; a card that throws on its own must not take the
+       whole cache down with it */
+    for (var i = 0; i < BANK.length; i++) {
+      try { map[BANK[i].id] = noteFor(BANK[i]); } catch (e) { map[BANK[i].id] = null; }
+    }
+    cardNoteCache = map;
     return cardNoteCache;
   }
   function noteForCard(card) {
     if (!card) return null;
-    if (cardNoteCache) return cardNoteCache[card.id] || null;
-    return noteFor(card);
+    if (cardNoteCache && cardNoteCache[card.id] !== undefined) return cardNoteCache[card.id];
+    try { return noteFor(card); } catch (e) { return null; }
   }
   function cardsForNote(slug) {
     var map = buildCardNoteCache(), out = [];
@@ -2237,6 +2251,7 @@
   }
   function start() {
     seedListener();
+    refreshNotes();
     var held = document.getElementById("koi-bank").textContent.trim();
     /* the shell hands over either the gzip-in-base64 the bank ships as, or the
        text it already decoded once (kept so a launch stops paying for the gzip) */
