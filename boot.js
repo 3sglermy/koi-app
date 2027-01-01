@@ -377,12 +377,14 @@ var KoiZip = (function () {
     }).catch(function () { return ''; });
   }
   function boot(b) {
+    try { performance.mark("koi:boot"); } catch (e) {}
     window.__KOI_IMAGES = b.images;
     window.__KOI_REFERENCE = b.reference || [];
     get('bankText').then(function (t) {
       if (typeof t === 'string' && t) return t;
       return bankText(b);
     }).catch(function () { return bankText(b); }).then(function (text) {
+    try { performance.mark("koi:bank"); } catch (e) {}
     if (text) {
       var holder = document.createElement('script');
       holder.id = 'koi-bank'; holder.type = 'text/plain'; holder.textContent = text;
@@ -392,16 +394,16 @@ var KoiZip = (function () {
     s.src = './app.js?v=' + BUILD;
     s.onload = function () { document.dispatchEvent(new Event('DOMContentLoaded')); };
     /* the notes are a separate private file: load them before the reader starts */
-    var go = function () { document.body.appendChild(s); };
+    var go = function () { try { performance.mark("koi:appended"); } catch (e) {} document.body.appendChild(s); };
     /* the notes are kept as the text they came in as: writing one 13 MB string is
        far cheaper on a phone than cloning a graph of twenty thousand objects, and
        the parse here costs milliseconds */
-    get('notesText').then(function (rec) {
+    get('notesText').then(function (rec) { try { performance.mark('koi:notes'); } catch (e) {}
       if (rec && typeof rec.text === 'string') {
         try {
           var parsed = JSON.parse(rec.text);
           var list = Array.isArray(parsed.notes) ? parsed.notes : Array.isArray(parsed) ? parsed : null;
-          if (list) { window.__KOI_NOTES = list; return; }
+          if (list) { window.__KOI_NOTES = list; try { performance.mark("koi:notes-parsed"); } catch (e) {} return; }
         } catch (e) {}
       }
       return get('notes').then(function (n) {
