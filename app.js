@@ -1946,7 +1946,11 @@
         ans.appendChild(line2);
       }
       var notes = el("div", "koi-notes");
-      card.ox.forEach(function (note, i) {
+      /* per-option notes when the card carries them; a single explanation otherwise.
+         The Quesmed export has one per option on every card, but a card that does not
+         must still review instead of blanking the whole question. */
+      var ox = (card.ox && card.ox.length) ? card.ox : (card.x ? [String(card.x)] : []);
+      ox.forEach(function (note, i) {
         var d = el("details", "koi-note" + (i === 0 ? " is-key" : ""));
         if (i === 0) d.open = true;
         var sum = el("summary");
