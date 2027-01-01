@@ -1,4 +1,4 @@
-const CACHE = 'koi-shell-v40';
+const CACHE = 'koi-shell-v41';
 const SHELL = ['./', './index.html', './boot.js', './style.css', './app.js', './manifest.webmanifest', './icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => fetch(u, { cache: 'reload' }).then((r) => c.put(u, r))))).then(() => self.skipWaiting()));
