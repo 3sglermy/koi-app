@@ -873,11 +873,13 @@
     var s = sets || histSets(), sid = shortId(id);
     return s.w[sid] ? "wrong" : s.r[sid] ? "right" : "new";
   }
+  var libNotesCache = null;
   function libNotes() {
-    return NOTES.slice().sort(function (a, b) {
+    if (libNotesCache) return libNotesCache;
+    return (libNotesCache = NOTES.slice().sort(function (a, b) {
       var sa = a.specialty || "Other", sb = b.specialty || "Other";
       return sa === sb ? a.condition.localeCompare(b.condition) : sa.localeCompare(sb);
-    });
+    }));
   }
   var libBody = null, libHit = {};
   function libSearchIndex() {
@@ -1371,8 +1373,8 @@
       if (!topUp) topUp = setTimeout(function tick() {
         topUp = 0;
         if (!queue.length) return;
-        feed(24);
-        if (queue.length) topUp = setTimeout(tick, 24);
+        feed(200);
+        if (queue.length) topUp = setTimeout(tick, 16);
       }, 60);
     }
     var sets = null;
@@ -1410,11 +1412,13 @@
         return;
       }
       /* all conditions, a specialty at a time, with a header that stays put */
-      var groups = [];
-      order.forEach(function (g) {
-        var rows2 = notes.filter(function (n) { return (n.specialty || "Other") === g; });
-        rows2.forEach(function (n) { qTotal += libQCount[n.slug] || 0; });
-        groups.push({ name: g, count: specs[g], notes: rows2 });
+      var groups = [], bucket = {};
+      order.forEach(function (g) { var gr = { name: g, count: specs[g], notes: [] }; bucket[g] = gr; groups.push(gr); });
+      notes.forEach(function (n) {
+        var g = n.specialty || "Other", gr = bucket[g];
+        if (!gr) { gr = { name: g, count: 0, notes: [] }; bucket[g] = gr; groups.push(gr); }
+        gr.notes.push(n);
+        qTotal += libQCount[n.slug] || 0;
       });
       shown = NOTES.length;
       queue = groups.map(function (g) { return { group: g }; });
