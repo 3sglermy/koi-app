@@ -2252,6 +2252,17 @@
   function start() {
     seedListener();
     refreshNotes();
+    window.__koiLibDebug = function () {
+      var out = { notes: NOTES.length, keys: noteKeys ? noteKeys.length : -1,
+                  cache: cardNoteCache ? Object.keys(cardNoteCache).length : -1 };
+      try {
+        var c = BANK[0];
+        out.card = c ? c.id : null;
+        out.direct = c ? (noteFor(c) || {}).condition || "null" : null;
+        out.cached = (c && cardNoteCache) ? ((cardNoteCache[c.id] || {}).condition || "null") : null;
+      } catch (e) { out.err = e.message; }
+      return out;
+    };
     var held = document.getElementById("koi-bank").textContent.trim();
     /* the shell hands over either the gzip-in-base64 the bank ships as, or the
        text it already decoded once (kept so a launch stops paying for the gzip) */
