@@ -841,7 +841,7 @@
      by section, and the join to the questions in the bank that ask about it. */
   var LIB = store("koi.off.lib.v1", { q: "", spec: "", open: {}, size: 2, openAll: false });
   var REDUCE = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  var cardNoteCache = null, libHay = null, libSpecs = null;
+  var cardNoteCache = null, cardsBySlug = null, libHay = null, libSpecs = null;
   function libSave() { save("koi.off.lib.v1", LIB); }
 
   /* Which note a card belongs to, worked out once for the whole bank: the same
@@ -849,14 +849,19 @@
      whose first word appears in the stem so 1,700 cards stay quick. */
   function buildCardNoteCache() {
     if (cardNoteCache) return cardNoteCache;
-    var map = {};
+    var map = {}, bySlug = {};
     /* one matcher, so the count under a question can never disagree with the note
        that question actually opens; a card that throws on its own must not take the
-       whole cache down with it */
+       whole cache down with it. The slug index is built in the same pass so opening a
+       note never rescans the whole bank */
     for (var i = 0; i < BANK.length; i++) {
-      try { map[BANK[i].id] = noteFor(BANK[i]); } catch (e) { map[BANK[i].id] = null; }
+      var n = null;
+      try { n = noteFor(BANK[i]); } catch (e) { n = null; }
+      map[BANK[i].id] = n;
+      if (n && n.slug) (bySlug[n.slug] || (bySlug[n.slug] = [])).push(BANK[i]);
     }
     cardNoteCache = map;
+    cardsBySlug = bySlug;
     return cardNoteCache;
   }
   function noteForCard(card) {
@@ -865,9 +870,9 @@
     try { return noteFor(card); } catch (e) { return null; }
   }
   function cardsForNote(slug) {
-    var map = buildCardNoteCache(), out = [];
-    BANK.forEach(function (c) { var n = map[c.id]; if (n && n.slug === slug) out.push(c); });
-    return out;
+    buildCardNoteCache();
+    var hit = cardsBySlug && cardsBySlug[slug];
+    return hit ? hit.slice() : [];
   }
   function cardState(id, sets) {
     var s = sets || histSets(), sid = shortId(id);
