@@ -1858,3 +1858,35 @@ body { background: #f7f3ea; }
 .koi-opt.is-crossed .koi-opt-text { text-decoration: line-through; text-decoration-thickness: 1.5px; opacity: .5; }
 .koi-opt.is-crossed .koi-key { opacity: .5; }
 @media (hover: none) { .koi-cross { display: none; } }
+
+/* ---- the option cards are the explanation containers after answering ---- */
+.koi-opt.is-review {
+  display: block;
+  padding: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.koi-opt.is-review > summary.koi-opt-row {
+  display: grid;
+  grid-template-columns: 20px 1fr 18px 14px;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  cursor: pointer;
+  list-style: none;
+  font: inherit;
+  color: inherit;
+}
+.koi-opt.is-review > summary.koi-opt-row::-webkit-details-marker { display: none; }
+.koi-opt.is-review > summary.koi-opt-row:focus-visible { outline: 2px solid var(--koi-teal); outline-offset: -2px; border-radius: 10px; }
+.koi-opt.is-review.is-bare > summary.koi-opt-row { grid-template-columns: 20px 1fr 18px; }
+.koi-plus::after { content: "+"; font-size: 13px; color: var(--koi-ink-2); opacity: .55; }
+.koi-opt.is-review[open] .koi-plus::after { content: "\2212"; }
+.koi-opt-note {
+  padding: 0 16px 15px 46px;
+  font: 400 13.5px/1.55 var(--serif, Georgia, serif);
+  color: #2b2b26;
+}
+.koi-opt-note p { margin: 0 0 8px; }
+.koi-opt-note p:last-child { margin-bottom: 0; }
+.koi-opt.is-review[open] { box-shadow: 0 6px 18px rgba(0, 0, 0, .05); }
