@@ -596,11 +596,21 @@
   /* Notes can arrive after this script runs - the hosted page reads them from
      storage in boot.js, and inside the extension the library is seeded by message -
      so the list has to be re-read, and every index built from it thrown away. */
+  /* slug to note, looked up often enough to be worth a map */
+  var noteBySlugMap = null;
+  function noteBySlug(slug) {
+    if (!slug) return null;
+    if (!noteBySlugMap) {
+      noteBySlugMap = {};
+      for (var i = 0; i < NOTES.length; i++) noteBySlugMap[NOTES[i].slug] = NOTES[i];
+    }
+    return noteBySlugMap[slug] || null;
+  }
   function refreshNotes() {
     var live = window.__KOI_NOTES || [];
     if (live.length === NOTES.length && NOTES.length) return false;
     NOTES = live.slice();
-    noteKeys = null; noteTok = null; cardNoteCache = null;
+    noteKeys = null; noteTok = null; cardNoteCache = null; noteBySlugMap = null;
     return true;
   }
   function normText(s) {
