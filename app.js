@@ -681,7 +681,7 @@
      ("features of shock, syncope, ... or heart failure") cannot be picked up. A
      condition already named in the vignette is left alone: that is the
      comorbidity case phase 1 exists to kill. */
-  var DIAG_CUES_A = ["most likely diagnosis is", "most likely diagnosis", "the diagnosis is", "diagnosis is", "a diagnosis of", "diagnosis of", "is diagnosed with", "diagnosed with", "suffering from"];
+  var DIAG_CUES_A = ["likely has", "most likely has", "likely diagnosis of", "in keeping with a diagnosis of", "most likely diagnosis is", "most likely diagnosis", "the diagnosis is", "diagnosis is", "a diagnosis of", "diagnosis of", "is diagnosed with", "diagnosed with", "suffering from"];
   var DIAG_CUES_B = ["consistent with", "in keeping with", "suggestive of", "suggests", "features of"];
   var DIAG_FILL = { a: 1, an: 1, the: 1, acute: 1, chronic: 1, severe: 1, mild: 1, likely: 1, most: 1, probable: 1, probably: 1, typical: 1, classical: 1, classic: 1, underlying: 1, of: 1, this: 1, that: 1, is: 1, are: 1, was: 1, were: 1, his: 1, her: 1, their: 1, patient: 1, s: 1, diagnosis: 1, new: 1, onset: 1, primary: 1, secondary: 1 };
   var DIAG_BLOCK = ["not ", "no ", "never", "without", "nil ", "exclud", "differential", "unlike", "rather than", "instead", "risk", "complicat", "progress", "associated", "lead to", "causes", "may cause", "as in", "e g ", "eg ", "would be", "similar", "mimic", "possib", "unlikely", "cannot be", "consider"];
