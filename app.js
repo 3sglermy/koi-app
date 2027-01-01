@@ -1903,18 +1903,22 @@
 
     var opts = el("div", "koi-opts");
     var crossed = answered ? [] : crossedFor(card.id);
+    /* The per-option explanations live inside the option cards themselves, the way
+       Quesmed does it: after answering, the same five cards stay where they are and
+       each one opens to its own explanation, the correct one already open. There is
+       no second list of options underneath. */
+    var ox = (card.ox && card.ox.length) ? card.ox : (card.x ? [String(card.x)] : []);
     card.o.forEach(function (text, i) {
       var st = !answered ? "idle" : i === 0 ? "right" : i === picked ? "wrong" : "off";
-      var b = el("button", "koi-opt is-" + st + (crossed.indexOf(i) >= 0 ? " is-crossed" : ""));
-      b.type = "button";
-      b.disabled = answered;
-      b.setAttribute("data-fk", "opt-" + LETTERS[i].toLowerCase());
-      b.appendChild(el("span", "koi-key", LETTERS[i]));
-      b.appendChild(el("span", "koi-opt-text", text));
-      b.appendChild(el("span", "koi-mark", answered ? (i === 0 ? "✓" : i === picked ? "✕" : "") : ""));
-      b.appendChild(el("span", "koi-cross", crossed.indexOf(i) >= 0 ? "un-cross" : "cross out"));
-      b.addEventListener("click", function () { choose(card, i); });
+      var note = ox[i] || "";
       if (!answered) {
+        var b = el("button", "koi-opt is-" + st + (crossed.indexOf(i) >= 0 ? " is-crossed" : ""));
+        b.type = "button";
+        b.setAttribute("data-fk", "opt-" + LETTERS[i].toLowerCase());
+        b.appendChild(el("span", "koi-key", LETTERS[i]));
+        b.appendChild(el("span", "koi-opt-text", text));
+        b.appendChild(el("span", "koi-cross", crossed.indexOf(i) >= 0 ? "un-cross" : "cross out"));
+        b.addEventListener("click", function () { choose(card, i); });
         /* cross an option out while deciding: right-click, or hold on a touch screen.
            The click still answers, so the two never fight over the same gesture. */
         b.addEventListener("contextmenu", function (e) { e.preventDefault(); toggleCross(card.id, i); });
@@ -1927,8 +1931,24 @@
           b.addEventListener(evt, function () { if (hold) { clearTimeout(hold); hold = null; } });
         });
         b.addEventListener("click", function (e) { if (e.detail === 0) toggleCross(card.id, i); });   /* keyboard: Enter/Space with the mark focused */
+        opts.appendChild(b);
+        return;
       }
-      opts.appendChild(b);
+      var d = el("details", "koi-opt is-" + st + " is-review" + (note ? "" : " is-bare"));
+      d.setAttribute("data-fk", "opt-" + LETTERS[i].toLowerCase());
+      if (i === 0 && note) d.open = true;
+      var sum = el("summary", "koi-opt-row");
+      sum.appendChild(el("span", "koi-key", LETTERS[i]));
+      sum.appendChild(el("span", "koi-opt-text", text));
+      sum.appendChild(el("span", "koi-mark", i === 0 ? "\u2713" : i === picked ? "\u2715" : ""));
+      if (note) sum.appendChild(el("span", "koi-plus", ""));
+      d.appendChild(sum);
+      if (note) {
+        var body = el("div", "koi-opt-note");
+        renderMarkdown(body, note, null, true);
+        d.appendChild(body);
+      }
+      opts.appendChild(d);
     });
     art.appendChild(opts);
 
@@ -1945,28 +1965,6 @@
         line2.appendChild(el("span", "koi-answer-text", card.o[picked]));
         ans.appendChild(line2);
       }
-      var notes = el("div", "koi-notes");
-      /* per-option notes when the card carries them; a single explanation otherwise.
-         The Quesmed export has one per option on every card, but a card that does not
-         must still review instead of blanking the whole question. */
-      var ox = (card.ox && card.ox.length) ? card.ox : (card.x ? [String(card.x)] : []);
-      ox.forEach(function (note, i) {
-        var d = el("details", "koi-note" + (i === 0 ? " is-key" : ""));
-        if (i === 0) d.open = true;
-        var sum = el("summary");
-        if (i === 0) {
-          sum.appendChild(el("span", "koi-why", "Why"));
-        } else {
-          sum.appendChild(el("span", "koi-key", LETTERS[i]));
-          sum.appendChild(document.createTextNode(card.o[i]));
-        }
-        d.appendChild(sum);
-        var noteBox = el("div", "koi-note-body");
-        renderMarkdown(noteBox, note, null, true);
-        d.appendChild(noteBox);
-        notes.appendChild(d);
-      });
-      ans.appendChild(notes);
       var rel = noteForCard(card);
       if (rel) {
         /* the knowledge library, in place, under the explanations: the condition this
