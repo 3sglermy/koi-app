@@ -672,6 +672,28 @@
      negated answer ("no CKD") is not what the card is about */
   var COMORB_CUES = ["history of", "background of", "known ", "well controlled", "well-controlled", "past medical", "suffers from", "on treatment for", "treated for", "longstanding", "long standing"];
   var NEGATION_CUES = ["no ", "not ", "never ", "without ", "nil "];
+
+  /* Phase 2a: the diagnosis sentence. When neither the question line nor the
+     answer names the condition, the correct option's explanation often does:
+     "the most likely diagnosis is X", "consistent with X". Only a cue that
+     names the subject counts, and the condition has to come straight after the
+     cue, with nothing but filler words in between, so a list of causes or signs
+     ("features of shock, syncope, ... or heart failure") cannot be picked up. A
+     condition already named in the vignette is left alone: that is the
+     comorbidity case phase 1 exists to kill. */
+  var DIAG_CUES_A = ["most likely diagnosis is", "most likely diagnosis", "the diagnosis is", "diagnosis is", "a diagnosis of", "diagnosis of", "is diagnosed with", "diagnosed with", "suffering from"];
+  var DIAG_CUES_B = ["consistent with", "in keeping with", "suggestive of", "suggests", "features of"];
+  var DIAG_FILL = { a: 1, an: 1, the: 1, acute: 1, chronic: 1, severe: 1, mild: 1, likely: 1, most: 1, probable: 1, probably: 1, typical: 1, classical: 1, classic: 1, underlying: 1, of: 1, this: 1, that: 1, is: 1, are: 1, was: 1, were: 1, his: 1, her: 1, their: 1, patient: 1, s: 1, diagnosis: 1, new: 1, onset: 1, primary: 1, secondary: 1 };
+  var DIAG_BLOCK = ["not ", "no ", "never", "without", "nil ", "exclud", "differential", "unlike", "rather than", "instead", "risk", "complicat", "progress", "associated", "lead to", "causes", "may cause", "as in", "e g ", "eg ", "would be", "similar", "mimic", "possib", "unlikely", "cannot be", "consider"];
+  function fillerOnly(s) {
+    var toks = String(s || "").split(" ").filter(Boolean);
+    for (var i = 0; i < toks.length; i++) { if (!DIAG_FILL[toks[i]]) return false; }
+    return true;
+  }
+  function vignette(text) {
+    var q = String(text || ""), ql = questionLine(q), i = q.lastIndexOf(ql);
+    return i > 0 ? q.slice(0, i) : "";
+  }
   function subjectKeys(text, checkNegated) {
     var list = keysIn(text), out = [];
     for (var i = 0; i < list.length; i++) {
@@ -688,6 +710,38 @@
       out.push(f);
     }
     return out;
+  }
+  function diagnosisNote(card) {
+    var ox = (card.ox && card.ox.length ? card.ox[0] : card.x) || "";
+    if (!ox) return null;
+    var t = " " + normText(ox) + " ";
+    var cues = DIAG_CUES_A.concat(DIAG_CUES_B), vigSlugs = null;
+    for (var ci = 0; ci < cues.length; ci++) {
+      var cue = cues[ci], from = 0;
+      while (true) {
+        var p = t.indexOf(cue, from);
+        if (p < 0) break;
+        var ws = p + cue.length, w = t.slice(ws, Math.min(t.length, ws + 110));
+        var hits = keysIn(w).filter(function (f) { return f.words >= 2 || f.len >= 12; });
+        hits.sort(function (a, b) { return b.len - a.len; });
+        for (var h = 0; h < hits.length; h++) {
+          var f = hits[h], kp = w.indexOf(f.padded);
+          if (kp < 0) continue;
+          var gap = w.slice(0, kp), bad = false, i;
+          if (!fillerOnly(gap)) continue;
+          for (i = 0; i < DIAG_BLOCK.length; i++) { if (gap.indexOf(DIAG_BLOCK[i]) >= 0) { bad = true; break; } }
+          if (bad) continue;
+          if (!vigSlugs) {
+            vigSlugs = {};
+            keysIn(" " + normText(vignette(card.q)) + " ").forEach(function (x) { vigSlugs[x.slug] = 1; });
+          }
+          if (vigSlugs[f.slug]) continue;
+          return { slug: f.slug, tier: 2, len: f.len };
+        }
+        from = p + cue.length;
+      }
+    }
+    return null;
   }
   function noteFor(card) {
     if (!NOTES.length || !card || !card.q) return null;
@@ -707,6 +761,7 @@
        is not the subject, so it is dropped instead of linked. */
     consider(subjectKeys(ans, true), 1);
     consider(subjectKeys(ql, false), 1);
+    if (!best) best = diagnosisNote(card);
     return best ? noteBySlug(best.slug) : null;
   }
   function noteCount() { return NOTES.length; }
@@ -2311,4 +2366,5 @@
 
   document.addEventListener("DOMContentLoaded", start);
 })();
+
 
