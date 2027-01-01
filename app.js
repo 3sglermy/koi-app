@@ -2385,7 +2385,8 @@
       window.addEventListener("koi:notes", function () {
         try {
           if (!refreshNotes()) return;
-          buildLibCounts();
+          /* the library page builds its own counts when it opens; doing it here
+             blocked the first render for a whole-bank pass */
           render();
           try { performance.mark("koi:notes-applied"); } catch (e) {}
         } catch (e) {}
