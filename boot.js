@@ -394,7 +394,21 @@ var KoiZip = (function () {
     s.src = './app.js?v=' + BUILD;
     s.onload = function () { document.dispatchEvent(new Event('DOMContentLoaded')); };
     /* the notes are a separate private file: load them before the reader starts */
-    var go = function () { try { performance.mark("koi:appended"); } catch (e) {} document.body.appendChild(s); };
+    var appended = false;
+    var go = function () {
+      if (appended) return;
+      appended = true;
+      try { performance.mark("koi:appended"); } catch (e) {}
+      document.body.appendChild(s);
+    };
+    /* the reader no longer waits for the notes: the first card can be on screen
+       while the notes are still coming out of storage, and the library links fill
+       in the moment they arrive */
+    go();
+    var notesDone = function () {
+      try { window.dispatchEvent(new Event("koi:notes")); } catch (e) {}
+      go();
+    };
     /* the notes are kept as the text they came in as: writing one 13 MB string is
        far cheaper on a phone than cloning a graph of twenty thousand objects, and
        the parse here costs milliseconds */
@@ -410,7 +424,7 @@ var KoiZip = (function () {
         if (n && Array.isArray(n.notes)) { window.__KOI_NOTES = n.notes; return; }
         try { var raw = localStorage.getItem('koi.off.notes.v1'); if (raw) window.__KOI_NOTES = (JSON.parse(raw) || {}).notes || []; } catch (e) {}
       });
-    }).catch(function () {}).then(go, go);
+    }).catch(function () {}).then(notesDone, notesDone);
     });
   }
   function showImport(msg) {
