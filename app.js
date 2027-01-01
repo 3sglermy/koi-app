@@ -183,7 +183,17 @@
     return out;
   }
 
-  var state = { cards: [], at: 0, day: store("koi.off.day.v1", null), picked: store("koi.off.picked.v1", {}), note: null, notesList: false };
+  var state = { cards: [], at: 0, day: store("koi.off.day.v1", null), picked: store("koi.off.picked.v1", {}), note: null, notesList: false,
+    /* struck-through options, per card, for this session only: sessionStorage, not the
+       long-lived store, because they are scratch work while deciding, not a result */
+    crossed: (function () { try { return JSON.parse(sessionStorage.getItem("koi.off.crossed.v1")) || {}; } catch (e) { return {}; } })() };
+  function crossedFor(id) { return state.crossed[id] || []; }
+  function saveCrossed() { try { sessionStorage.setItem("koi.off.crossed.v1", JSON.stringify(state.crossed)); } catch (e) {} }
+  function toggleCross(id, i) {
+    var list = crossedFor(id).slice(), at = list.indexOf(i);
+    if (at >= 0) list.splice(at, 1); else list.push(i);
+    state.crossed[id] = list; saveCrossed(); render();
+  }
   var resetStep = 0;
 
   function topicList(sec) {
@@ -1892,15 +1902,32 @@
     }
 
     var opts = el("div", "koi-opts");
+    var crossed = answered ? [] : crossedFor(card.id);
     card.o.forEach(function (text, i) {
       var st = !answered ? "idle" : i === 0 ? "right" : i === picked ? "wrong" : "off";
-      var b = el("button", "koi-opt is-" + st);
+      var b = el("button", "koi-opt is-" + st + (crossed.indexOf(i) >= 0 ? " is-crossed" : ""));
       b.type = "button";
       b.disabled = answered;
+      b.setAttribute("data-fk", "opt-" + LETTERS[i].toLowerCase());
       b.appendChild(el("span", "koi-key", LETTERS[i]));
       b.appendChild(el("span", "koi-opt-text", text));
       b.appendChild(el("span", "koi-mark", answered ? (i === 0 ? "✓" : i === picked ? "✕" : "") : ""));
+      b.appendChild(el("span", "koi-cross", crossed.indexOf(i) >= 0 ? "un-cross" : "cross out"));
       b.addEventListener("click", function () { choose(card, i); });
+      if (!answered) {
+        /* cross an option out while deciding: right-click, or hold on a touch screen.
+           The click still answers, so the two never fight over the same gesture. */
+        b.addEventListener("contextmenu", function (e) { e.preventDefault(); toggleCross(card.id, i); });
+        var hold = null;
+        b.addEventListener("pointerdown", function (e) {
+          if (e.pointerType === "mouse") return;
+          hold = setTimeout(function () { hold = null; toggleCross(card.id, i); }, 450);
+        });
+        ["pointerup", "pointercancel", "pointerleave"].forEach(function (evt) {
+          b.addEventListener(evt, function () { if (hold) { clearTimeout(hold); hold = null; } });
+        });
+        b.addEventListener("click", function (e) { if (e.detail === 0) toggleCross(card.id, i); });   /* keyboard: Enter/Space with the mark focused */
+      }
       opts.appendChild(b);
     });
     art.appendChild(opts);
@@ -1938,15 +1965,37 @@
       ans.appendChild(notes);
       var rel = noteForCard(card);
       if (rel) {
+        /* the knowledge library, in place, under the explanations: the condition this
+           question is about, its sections, and a way into the full note */
+        var libSec = el("section", "koi-lib-inline");
+        libSec.setAttribute("data-fk", "lib-inline-" + rel.slug);
+        var lh = el("div", "koi-lib-inline-head");
+        lh.appendChild(el("span", "koi-lib-inline-k", "Library"));
+        lh.appendChild(el("span", "koi-lib-inline-t", rel.condition));
+        var relN = cardsForNote(rel.slug).length;
+        lh.appendChild(el("span", "koi-lib-inline-m", relN + (relN === 1 ? " question" : " questions") + " on this condition"));
+        libSec.appendChild(lh);
+        var secs = rel.sections || [];
+        secs.forEach(function (sec2, si) {
+          var d = el("details", "koi-lib-inline-sec");
+          if (si === 0) d.open = true;
+          var sm = el("summary");
+          sm.appendChild(el("span", "koi-lib-inline-h", sec2.heading || "Section " + (si + 1)));
+          d.appendChild(sm);
+          var body = el("div", "koi-lib-inline-body");
+          renderMarkdown(body, sec2.body_markdown || "", null, true);
+          d.appendChild(body);
+          libSec.appendChild(d);
+        });
+        if (!secs.length) libSec.appendChild(el("p", "koi-lib-inline-empty", "This condition has no sections yet."));
         var more = el("button", "koi-readmore");
         more.type = "button";
         more.setAttribute("data-fk", "readmore-" + rel.slug);
-        more.appendChild(el("span", "koi-readmore-k", "Read the note"));
+        more.appendChild(el("span", "koi-readmore-k", "Open the full note"));
         more.appendChild(el("span", "koi-readmore-t", rel.condition));
-        var relN = cardsForNote(rel.slug).length;
-        more.appendChild(el("span", "koi-readmore-m", relN + (relN === 1 ? " question" : " questions") + " on this condition · folding sections"));
         more.addEventListener("click", function () { openNote(rel.slug, "readmore-" + rel.slug); });
-        ans.appendChild(more);
+        libSec.appendChild(more);
+        ans.appendChild(libSec);
       }
       art.appendChild(ans);
     }
