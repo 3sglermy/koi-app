@@ -478,14 +478,26 @@ var KoiZip = (function () {
     return bundledBoot().catch(function () { showImport(); });
   }).catch(function (e) { showImport('Storage is blocked here: ' + e.message); });
 
-  var BUILD = '2026-12-31T1330';
+  /* The stamp comes from this script's own URL, never from a constant. A constant
+     drifts the moment a deploy stamps index.html and forgets this file, and then the
+     build check reloads the page forever because the two can never agree. */
+  var BUILD = (function () {
+    try {
+      var s = document.currentScript;
+      if (!s) { var all = document.querySelectorAll('script[src*="boot.js"]'); s = all[all.length - 1]; }
+      var m = s && /[?&]v=([^&]+)/.exec(s.src || '');
+      return m ? decodeURIComponent(m[1]) : '';
+    } catch (e) { return ''; }
+  })();
   /* the stylesheet carries the same stamp as the script, so a new shell
      never runs against a stylesheet the service worker kept from before */
   var cssLink = document.querySelector('link[rel="stylesheet"][href*="style.css"]');
   if (cssLink) cssLink.href = './style.css?v=' + BUILD;
   function checkBuild() {
     fetch('./version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
-      if (v && v.build && v.build !== BUILD) {
+      if (v && v.build && BUILD && v.build !== BUILD) {
+        /* once per target build, so a stamping mistake can never trap the page in a reload */
+        try { if (sessionStorage.getItem('koi.build.seen') === v.build) return; sessionStorage.setItem('koi.build.seen', v.build); } catch (e) {}
         /* keep the popup's view=library&embed=1: dropping it is what left the
            framed library without its seed listener after a deploy */
         var q = new URLSearchParams(location.search);
