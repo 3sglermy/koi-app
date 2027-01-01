@@ -596,6 +596,11 @@
   function normText(s) {
     return String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/^\s+|\s+$/g, "");
   }
+  /* the last paragraph of a stem is the question itself, the rest is the vignette */
+  function questionLine(text) {
+    var parts = String(text || "").split(/\n\s*\n/).filter(function (p) { return p.trim(); });
+    return parts.length ? parts[parts.length - 1] : "";
+  }
   /* ── which library page does a question belong to? ───────────────────────
      The bank carries no condition id, so the join is textual, and it has to be
      right in both directions: a question that names a condition must land on it,
