@@ -611,6 +611,8 @@
     if (live.length === NOTES.length && NOTES.length) return false;
     NOTES = live.slice();
     noteKeys = null; noteTok = null; cardNoteCache = null; noteBySlugMap = null;
+    cardsBySlug = null; joinState = null; libNotesCache = null; libHay = null; libSpecs = null;
+    libQCount = {}; libQDone = {};
     return true;
   }
   function normText(s) {
@@ -2377,6 +2379,18 @@
   function start() {
     try { performance.mark("koi:start"); } catch (e) {}
     seedListener();
+    /* the hosted page can hand the notes over after the reader has started, so the
+       first card is not held up by the notes coming out of storage */
+    try {
+      window.addEventListener("koi:notes", function () {
+        try {
+          if (!refreshNotes()) return;
+          buildLibCounts();
+          render();
+          try { performance.mark("koi:notes-applied"); } catch (e) {}
+        } catch (e) {}
+      });
+    } catch (e) {}
     refreshNotes();
     window.__koiJoinBench = benchJoin;
     window.__koiLibDebug = function (id) {
