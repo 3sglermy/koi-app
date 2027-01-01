@@ -7307,7 +7307,7 @@
     "9627": "post-operative-pyrexia",
     "9629": "colorectal-cancer",
     "9631": "lower-urinary-tract-symptoms-luts",
-    "9633": "post-operative-pyrexia",
+    "9633": "atelectasis",
     "9635": "post-operative-nausea-and-vomiting",
     "964": "aplastic-anaemia",
     "9640": "assessment-and-management-of-c-spine-injury",
