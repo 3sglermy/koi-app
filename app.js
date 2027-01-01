@@ -1341,7 +1341,8 @@
         var item = queue.shift();
         if (item.group) {
           listBox.appendChild(groupHead(item.group));
-          item.group.notes.forEach(function (x) { listBox.appendChild(row(x, "", sets)); });
+          var gnotes = item.group.notes;
+          for (var gi = gnotes.length - 1; gi >= 0; gi--) queue.unshift({ note: gnotes[gi] });
         } else {
           listBox.appendChild(row(item.note, LIB.q.trim(), sets));
         }
@@ -1354,13 +1355,13 @@
       sentinel = el("div", "koi-lib-more");
       var b = el("button", "koi-lib-morebtn", "Show more conditions");
       b.type = "button";
-      b.addEventListener("click", function () { feed(4); });
+      b.addEventListener("click", function () { feed(24); });
       sentinel.appendChild(b);
       listBox.appendChild(sentinel);
       if ("IntersectionObserver" in window) {
         io = new IntersectionObserver(function (rows2) {
-          if (rows2.some(function (r) { return r.isIntersecting; })) feed(2);
-        }, { rootMargin: "700px 0px" });
+          if (rows2.some(function (r) { return r.isIntersecting; })) feed(8);
+        }, { rootMargin: "400px 0px" });
         io.observe(sentinel);
       }
     }
@@ -1408,7 +1409,7 @@
       shown = NOTES.length;
       queue = groups.map(function (g) { return { group: g }; });
       headMeta.textContent = shown + " conditions across " + groups.length + " specialties" + (qTotal ? " · " + qTotal + " questions" : "");
-      feed(3);
+      feed(12);
       armFeed();
     }
 
