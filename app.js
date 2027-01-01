@@ -593,7 +593,6 @@
      A Quesmed base with our corrections on the conditions the bank asks about, kept in a separate
      private file the reader imports. Nothing here comes from the bank. */
   var NOTES = (window.__KOI_NOTES || []).slice();
-  var noteIdx = null;
   function normText(s) {
     return String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/^\s+|\s+$/g, "");
   }
@@ -756,51 +755,11 @@
      whose first word appears in the stem so 1,700 cards stay quick. */
   function buildCardNoteCache() {
     if (cardNoteCache) return cardNoteCache;
-    if (!noteIdx) buildNoteIndex();
-    var byFirst = {};
-    noteIdx.forEach(function (e) {
-      var first = e.key.split(" ")[1];
-      if (!first) return;
-      (byFirst[first] = byFirst[first] || []).push(e);
-    });
     cardNoteCache = {};
-    BANK.forEach(function (c) { cardNoteCache[c.id] = matchNote(c, byFirst); });
+    /* one matcher, so the count under a question can never disagree with the note
+       that question actually opens */
+    for (var i = 0; i < BANK.length; i++) cardNoteCache[BANK[i].id] = noteFor(BANK[i]);
     return cardNoteCache;
-  }
-  function matchNote(card, byFirst) {
-    if (!NOTES.length || !card || !card.q) return null;
-    var stem = " " + normText(card.q) + " ";
-    var ql = " " + normText(questionLine(card.q)) + " ";
-    var ans = " " + normText(card.o && card.o[0] ? card.o[0] : "") + " ";
-    var exp = " " + normText((card.ox || []).join(" ")) + " ";
-    var words = (stem + exp).split(" "), seen = {}, cand = [], w, j;
-    for (w = 0; w < words.length; w++) {
-      var k = words[w];
-      if (!k || seen[k]) continue;
-      seen[k] = 1;
-      var list = byFirst[k];
-      if (list) for (j = 0; j < list.length; j++) cand.push(list[j]);
-    }
-    cand.sort(function (a, b) { return b.len - a.len; });
-    var weak = null;
-    for (var i = 0; i < cand.length; i++) {
-      var e = cand[i];
-      var inStem = stem.indexOf(e.key) >= 0, inExp = exp.indexOf(e.key) >= 0;
-      if (!inStem && !inExp) continue;
-      var n = noteBySlug(e.slug);
-      var topics = NOTE_TOPICS[n.specialty] || [n.specialty];
-      var topicOk = topics.indexOf(card.sp) >= 0;
-      /* the condition named in the question line or the right answer is the subject,
-         but a two or three letter alias ("MI", "AF", "PE") is too loose to claim a
-         card on its own: it has to agree with the card's own topic as well */
-      var shortKey = e.key.trim().length <= 3;
-      if (inStem && (ql.indexOf(e.key) >= 0 || ans.indexOf(e.key) >= 0) && (!shortKey || topicOk)) return n;
-      /* named in the stem with the card's own topic agreeing */
-      if (inStem && topicOk) return n;
-      /* only in the explanations, with the topic agreeing: a fallback, not a claim */
-      if (inExp && topicOk && !weak) weak = n;
-    }
-    return weak;
   }
   function noteForCard(card) {
     if (!card) return null;
