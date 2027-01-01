@@ -2222,6 +2222,9 @@
   }
   function bankReady(text) {
     BANK = tagBank(JSON.parse(text));
+    /* the library join for the whole bank costs about a second: do it once, in the
+       background, so the first review never pays for it on a click */
+    setTimeout(function () { try { if (NOTES.length) buildCardNoteCache(); } catch (e) {} }, 1500);
     if (filters.cond && !noteBySlug(filters.cond)) { filters.cond = null; save("koi.off.filters.v1", filters); }
     var ld = document.getElementById("loading");
     if (ld) ld.remove();
