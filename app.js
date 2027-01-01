@@ -1326,9 +1326,11 @@
     /* the list draws in chunks, so a thousand rows never block the first tap */
     var queue = [], io = null, sentinel = null;
     function stopFeed() {
+      if (topUp) { clearTimeout(topUp); topUp = 0; }
       if (io) { io.disconnect(); io = null; }
       if (sentinel) { sentinel.remove(); sentinel = null; }
     }
+    var topUp = 0;
     function groupHead(g) {
       var h = el("h3", "koi-lgroup");
       h.appendChild(el("span", null, g.name));
@@ -1364,6 +1366,14 @@
         }, { rootMargin: "400px 0px" });
         io.observe(sentinel);
       }
+      /* first screenful is already painted; the rest fills in small batches on
+         idle frames so the list is complete without one long blocking task */
+      if (!topUp) topUp = setTimeout(function tick() {
+        topUp = 0;
+        if (!queue.length) return;
+        feed(24);
+        if (queue.length) topUp = setTimeout(tick, 24);
+      }, 60);
     }
     var sets = null;
     function paint() {
