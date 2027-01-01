@@ -597,63 +597,84 @@
   function normText(s) {
     return String(s == null ? "" : s).toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/^\s+|\s+$/g, "");
   }
+  /* ── which library page does a question belong to? ───────────────────────
+     The bank carries no condition id, so the join is textual, and it has to be
+     right in both directions: a question that names a condition must land on it,
+     and a question that only mentions one in passing must not. Keys come from
+     each note's condition and aliases. A key is scored by where it was found:
+       1  in the question line or the correct answer   - the question is about it
+       2  in the stem                                  - the vignette names it
+       3  exactly an answer option (whole option)      - the option is the term
+       4  first sentence of the correct explanation, and the key is specific
+     Anything else is no link at all, which is the right answer when the library
+     has no page for the question. */
+  var noteKeys = null, noteTok = null;
   function buildNoteIndex() {
-    noteIdx = [];
+    noteKeys = []; noteTok = {};
     NOTES.forEach(function (n) {
       [n.condition].concat(n.aliases || []).forEach(function (k) {
         var key = normText(k);
         if (!key) return;
-        /* conservative: a phrase of four letters or more, or a written acronym like TIA */
         var acronym = /^[A-Z]{3,}$/.test(String(k).replace(/[^A-Za-z]/g, ""));
         if (key.length < 4 && !(acronym && key.length >= 3)) return;
         if (/^(pain|disease|failure|attack|disorder|syndrome|patients)$/.test(key)) return;
-        noteIdx.push({ key: " " + key + " ", slug: n.slug, len: key.length });
+        var entry = { key: key, padded: " " + key + " ", slug: n.slug, len: key.length, words: key.split(" ").length };
+        noteKeys.push(entry);
+        var first = key.split(" ")[0];
+        (noteTok[first] = noteTok[first] || []).push(entry);
       });
     });
-    noteIdx.sort(function (a, b) { return b.len - a.len; });
+    noteKeys.sort(function (a, b) { return b.len - a.len; });
   }
-  function noteBySlug(slug) {
-    for (var i = 0; i < NOTES.length; i++) if (NOTES[i].slug === slug) return NOTES[i];
-    return null;
-  }
-  /* A note fires only when the condition is the subject of the question, not a passing
-     mention: the phrase has to be in the question line or the correct answer, or the card's
-     own topic has to belong to the note's specialty. Otherwise no note. */
-  var NOTE_TOPICS = {
-    "Cardiology": ["Cardiology", "ECG Interpretation", "CVS Physiology", "Pathology: Cardio"],
-    "Respiratory": ["Respiratory", "Resp Physiology", "Pathology: Resp"],
-    "Endocrinology and diabetes": ["Endocrinology", "Endocrine Physiology", "Clinical Chemistry", "Biochemistry"],
-    "Gastroenterology": ["Gastroenterology", "GI Physiology", "Pathology: Gastro", "General Surgery"],
-    "Gastroenterology and hepatology": ["Gastroenterology", "GI Physiology", "Pathology: Gastro", "General Surgery"],
-    "Gynaecology": ["Gynaecology", "Repro Physiology", "Breast Disease"],
-    "Haematology": ["Haematology"],
-    "Infectious Diseases": ["Infectious Diseases", "Microbiology"],
-    "Neurology": ["Neurology", "Neuroscience", "Pathology: Neuro"],
-    "Obstetrics": ["Obstetrics", "Repro Physiology"],
-    "Paediatrics": ["Paediatrics", "Embryology"],
-    "Psychiatry": ["Psychiatry"],
-    "Renal medicine": ["Nephrology", "Renal Physiology", "Pathology: Renal", "Urology"],
-    "Rheumatology": ["Rheumatology", "Orthopaedics", "MSK Physiology"]
-  };
-  function questionLine(text) {
-    var parts = String(text || "").split(/\n\s*\n/).filter(function (p) { return p.trim(); });
-    return parts.length ? parts[parts.length - 1] : "";
+  /* only keys whose first word is in the text can possibly be in it, so this stays
+     cheap enough to run over the whole bank */
+  function keysIn(text) {
+    if (!text) return [];
+    var seenWord = {}, out = [], seen = {};
+    text.split(" ").forEach(function (w) { seenWord[w] = 1; });
+    for (var w in seenWord) {
+      var list = noteTok[w];
+      if (!list) continue;
+      for (var i = 0; i < list.length; i++) {
+        var e = list[i], id = e.slug + "|" + e.key;
+        if (seen[id]) continue;
+        seen[id] = 1;
+        if (text.indexOf(e.padded) >= 0) out.push(e);
+      }
+    }
+    return out;
   }
   function noteFor(card) {
     if (!NOTES.length || !card || !card.q) return null;
-    if (!noteIdx) buildNoteIndex();
+    if (!noteKeys) buildNoteIndex();
     var stem = " " + normText(card.q) + " ";
     var ql = " " + normText(questionLine(card.q)) + " ";
     var ans = " " + normText(card.o && card.o[0] ? card.o[0] : "") + " ";
-    for (var i = 0; i < noteIdx.length; i++) {
-      var e = noteIdx[i];
-      if (stem.indexOf(e.key) < 0) continue;
-      if (ql.indexOf(e.key) >= 0 || ans.indexOf(e.key) >= 0) return noteBySlug(e.slug);
-      var n = noteBySlug(e.slug);
-      var topics = NOTE_TOPICS[n.specialty] || [n.specialty];
-      return topics.indexOf(card.sp) >= 0 ? n : null;
+    var best = null;
+    function consider(list, tier) {
+      for (var i = 0; i < list.length; i++) {
+        var f = list[i], c = { slug: f.slug, tier: tier, len: f.len };
+        if (!best || c.tier < best.tier || (c.tier === best.tier && c.len > best.len)) best = c;
+      }
     }
-    return null;
+    consider(keysIn(ql), 1);
+    consider(keysIn(ans), 1);
+    consider(keysIn(stem), 2);
+    if (!best && card.o) {
+      var whole = [];
+      card.o.forEach(function (text) {
+        var t = " " + normText(text) + " ";
+        keysIn(t).forEach(function (f) { if (f.padded === t) whole.push(f); });
+      });
+      consider(whole, 3);
+    }
+    if (!best) {
+      var ox = (card.ox && card.ox.length ? card.ox[0] : card.x) || "";
+      var first = String(ox).split(/(?<=[.!?])\s/)[0] || "";
+      var ex = " " + normText(first) + " ";
+      consider(keysIn(ex).filter(function (f) { return f.words >= 2 || f.len >= 12; }), 4);
+    }
+    return best ? noteBySlug(best.slug) : null;
   }
   function noteCount() { return NOTES.length; }
   /* Import: reads a notes file the reader picks, and never fails quietly. Each
