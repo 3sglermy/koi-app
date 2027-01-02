@@ -852,7 +852,7 @@
   var joinState = null;
   function joinInit() {
     if (joinState) return joinState;
-    joinState = { i: 0, map: {}, bySlug: {}, done: false, timer: 0 };
+    joinState = { i: 0, map: {}, bySlug: {}, qCount: {}, qDone: {}, done: false, timer: 0 };
     return joinState;
   }
   /* the join is the same work either way; done in slices so it never lands as one
@@ -861,13 +861,24 @@
     var st = joinInit();
     if (st.done) return st;
     var end = Math.min(BANK.length, st.i + budget);
+    /* the counts the library page needs are accumulated in this same pass, so
+       opening the library never pays for a second walk over the bank */
+    var sets = histSets();
     for (; st.i < end; st.i++) {
       var card = BANK[st.i], note = null;
       try { note = noteFor(card); } catch (e) { note = null; }
       st.map[card.id] = note;
-      if (note && note.slug) (st.bySlug[note.slug] || (st.bySlug[note.slug] = [])).push(card);
+      if (note && note.slug) {
+        (st.bySlug[note.slug] || (st.bySlug[note.slug] = [])).push(card);
+        st.qCount[note.slug] = (st.qCount[note.slug] || 0) + 1;
+        if (cardState(card.id, sets) !== "new") st.qDone[note.slug] = (st.qDone[note.slug] || 0) + 1;
+      }
     }
-    if (st.i >= BANK.length) { st.done = true; cardNoteCache = st.map; cardsBySlug = st.bySlug; }
+    if (st.i >= BANK.length) {
+      st.done = true; cardNoteCache = st.map; cardsBySlug = st.bySlug;
+      libQCount = st.qCount; libQDone = st.qDone;
+      if (libRepaint) { var rp = libRepaint; libRepaint = null; try { rp(); } catch (e) {} }
+    }
     return st;
   }
   function buildCardNoteCache() {
@@ -881,9 +892,9 @@
     if (st.done || st.timer) return;
     st.timer = setTimeout(function tick() {
       st.timer = 0;
-      joinSlice(600);
+      joinSlice(400);
       if (!st.done) st.timer = setTimeout(tick, 40);
-    }, 200);
+    }, 60);
   }
   function benchJoin() {
     cardNoteCache = null; cardsBySlug = null; joinState = null;
@@ -1099,15 +1110,15 @@
 
   /* ── the library: search, then collapsible specialty groups ───────────── */
   var libQCount = {}, libQDone = {};
+  var libRepaint = null;
   function buildLibCounts() {
-    var map = buildCardNoteCache(), sets = histSets();
-    libQCount = {}; libQDone = {};
-    BANK.forEach(function (c) {
-      var n = map[c.id];
-      if (!n) return;
-      libQCount[n.slug] = (libQCount[n.slug] || 0) + 1;
-      if (cardState(c.id, sets) !== "new") libQDone[n.slug] = (libQDone[n.slug] || 0) + 1;
-    });
+    if (joinState && joinState.done) { libQCount = joinState.qCount; libQDone = joinState.qDone; return; }
+    /* never walk the bank here: make sure the background join is running and
+       take the counts it has so far. The rest land through libRepaint when the
+       pass finishes, so opening the library is instant at any CPU speed. */
+    startCardNoteJoin();
+    libQCount = joinState ? joinState.qCount : {};
+    libQDone = joinState ? joinState.qDone : {};
   }
   /* ── every specialty, as a sheet you can scroll and filter ──────────────
      The pill row could only ever show four of forty-odd, so this is the way
@@ -1334,6 +1345,7 @@
       var b = el("button", "koi-lrow");
       b.type = "button";
       b.setAttribute("data-fk", "lib-row-" + n.slug);
+      b.__koiQ = q;
       var inner = el("span", "koi-lrow-main");
       var name = el("span", "koi-lrow-name");
       name.appendChild(libMatch(n.condition, q));
@@ -1357,6 +1369,31 @@
       b.addEventListener("click", function () { openNote(n.slug, "lib-row-" + n.slug); });
       return b;
     }
+    /* when the background join finishes, fill the counts into the rows already
+       on screen, a chunk at a time, instead of rebuilding the list */
+    libRepaint = function () {
+      var rows = listBox.querySelectorAll(".koi-lrow"), i = 0;
+      function step() {
+        var end = Math.min(rows.length, i + 150);
+        for (; i < end; i++) {
+          var b = rows[i], slug = (b.getAttribute("data-fk") || "").slice(8);
+          var nn = noteBySlug(slug); if (!nn) continue;
+          var qq = b.__koiQ || "";
+          var meta = b.querySelector(".koi-lrow-meta"); if (!meta) continue;
+          var bits = [];
+          if (qq && libHit[slug] && normText(nn.condition).indexOf(normText(qq)) < 0) bits.push("in " + libHit[slug]);
+          bits.push((nn.sections || []).length + " sections");
+          var qn = libQCount[slug] || 0, done = libQDone[slug] || 0;
+          if (qn) bits.push(qn + (qn === 1 ? " question" : " questions") + (done ? " · " + done + " done" : ""));
+          meta.textContent = bits.join(" · ");
+          var pct = qn ? Math.round((done / qn) * 100) : 0;
+          var prog = b.querySelector(".koi-lrow-prog");
+          if (prog) { prog.style.setProperty("--p", pct + "%"); if (prog.firstChild) prog.firstChild.textContent = pct + "%"; }
+        }
+        if (i < rows.length) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    };
     /* the list draws in chunks, so a thousand rows never block the first tap */
     var queue = [], io = null, sentinel = null;
     function stopFeed() {
@@ -1405,7 +1442,7 @@
       if (!topUp) topUp = setTimeout(function tick() {
         topUp = 0;
         if (!queue.length) return;
-        feed(200);
+        feed(60);
         if (queue.length) topUp = setTimeout(tick, 16);
       }, 60);
     }
